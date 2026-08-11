@@ -1,0 +1,19 @@
+# ---- Python ----
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# ---- Node / 前端 ----
+node_modules/
+dist/
+
+# ---- 运行产物 ----
+*.log
+.pids/
+.logs/
+
+# ---- 环境变量（生产侧配置不入库；开发模板 .env.template / 开发默认值 .env.dev 入库）----
+.env.prod
+.env.production

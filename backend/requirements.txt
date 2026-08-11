@@ -1,0 +1,87 @@
+# ============================================================
+# Scaffold 后端依赖（企业级微服务基建，无业务依赖）
+# ------------------------------------------------------------
+# 依赖清单仅保留微服务通用基建，不含业务专用依赖（LLM/对象存储/爬虫等）。
+# 如新业务需要，按需追加。
+#
+# 注意：脚手架 Nacos 客户端为纯 HTTP(aiohttp)实现，未使用 nacos-sdk-python/grpcio/protobuf，
+# 故一并剔除（如将来启用 gRPC 客户端，按需补回 nacos-sdk-python>=3.0 grpcio protobuf）。
+# ============================================================
+
+# ==================== Web 框架 (Sanic) ====================
+sanic==25.12.0
+sanic-ext==25.12.0           # CORS 等扩展
+sanic-routing==23.12.0
+uvloop==0.22.1
+httptools==0.7.1
+websockets==16.0
+html5tagger==1.3.0
+tracerite==2.3.1
+ujson==5.11.0
+aiofiles==24.1.0
+
+# ==================== 配置 / 校验 ====================
+python-box==7.4.1            # Config 点号访问
+PyYAML==6.0.2
+pydantic==2.12.5
+pydantic_core==2.41.5
+email-validator>=2.0.0     # pydantic.EmailStr 校验依赖（demo_app schemas 用到）
+annotated-types==0.7.0
+typing-inspection==0.4.2
+typing_extensions==4.15.0
+
+# ==================== 数据库 (PostgreSQL + asyncpg + Alembic) ====================
+sqlalchemy[asyncio]==2.0.41
+asyncpg==0.31.0
+alembic==1.13.0
+greenlet==3.2.4
+aiosqlite==0.22.1            # 仅测试用：内存 SQLite 回归测试
+
+# ==================== 缓存 / 消息队列 / 异步任务 (Taskiq) ====================
+redis==7.3.0
+aio-pika==9.6.1
+aiormq==6.9.3
+pamqp==3.3.0
+taskiq==0.12.1
+taskiq-aio-pika==0.6.0
+taskiq-redis==1.2.2
+taskiq-dependencies==1.5.7
+
+# ==================== 结构化日志 ====================
+structlog>=24.0.0
+
+# ==================== 认证 / 加密 ====================
+bcrypt>=4.0.0
+PyJWT==2.12.1
+cryptography==44.0.3
+
+# ==================== HTTP 客户端 (服务发现转发 / 外部调用) ====================
+httpx==0.28.1
+aiohttp==3.13.3
+
+# ==================== 测试 ====================
+pytest==9.0.2
+pytest-asyncio==1.3.0
+
+# ==================== 运行时辅助 ====================
+psutil==7.2.2
+
+# ==================== 顶层包的固定版本传递依赖（显式锁定，保证 Docker 构建可复现）====================
+anyio==4.12.1
+sniffio==1.3.1
+idna==3.11
+certifi==2026.2.25
+httpcore==1.0.9
+h11==0.16.0
+cffi==2.0.0
+pycparser==3.0
+attrs==25.4.0
+charset-normalizer==3.4.5
+frozenlist==1.8.0
+aiosignal==1.4.0
+aiohappyeyeballs==2.6.1
+multidict==6.7.1
+yarl==1.23.0
+iniconfig==2.3.0
+packaging==24.2
+pluggy==1.6.0

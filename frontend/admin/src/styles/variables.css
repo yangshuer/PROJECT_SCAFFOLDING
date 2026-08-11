@@ -1,0 +1,24 @@
+:root {
+  --primary: #1677FF;            /* 主色，与 Ant Design token colorPrimary 对齐 */
+  --primary-light: rgba(22, 119, 255, 0.1);
+  --bg: #F5F5F5;
+  --bg-white: #FFFFFF;
+  --bg-card: #FCFCFC;
+  --text-primary: #333333;
+  --text-secondary: #666666;
+  --text-tertiary: #999999;
+  --border: #E8E8E8;
+  --success: #52C41A;
+  --warning: #FAAD14;
+  --error: #FF4D4F;
+  --info: #1677FF;
+}
+
+html, body, #app {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif;
+  background: var(--bg);
+  color: var(--text-primary);
+}

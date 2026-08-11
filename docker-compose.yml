@@ -1,0 +1,93 @@
+# Scaffold 开发中间件一键起栈：PostgreSQL + Redis + RabbitMQ + Nacos
+#
+# 用法：
+#   docker compose up -d            # 起全部（首次会拉镜像）
+#   docker compose ps               # 确认 4 个 healthy
+#   docker compose down             # 停止（保留数据卷）
+#   docker compose down -v          # 停止并清空数据卷（重置）
+#
+# 连接信息与 backend/config/dev_config.yaml 默认值一致：
+#   PG      : localhost:5432  db=scaffold_dev  user=scaffold  pwd=scaffold_dev
+#   Redis   : localhost:6379  pwd=redis_dev    url=redis://:redis_dev@localhost:6379/0
+#   RabbitMQ: localhost:5672  amqp://admin:admin123@localhost:5672/
+#   Nacos   : localhost:8849 (HTTP, 控制台 http://localhost:8849/nacos  nacos/nacos)
+#             localhost:9849 (gRPC 备用)
+# 改这些值时记得同步 dev_config.yaml 的 ${VAR:default}。
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: scaffold-postgres
+    environment:
+      POSTGRES_USER: scaffold
+      POSTGRES_PASSWORD: scaffold_dev
+      POSTGRES_DB: scaffold_dev
+      TZ: Asia/Shanghai
+    ports:
+      - "5432:5432"
+    volumes:
+      - scaffold_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U scaffold -d scaffold_dev"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: scaffold-redis
+    command: ["redis-server", "--requirepass", "redis_dev"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - scaffold_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "redis_dev", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: scaffold-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: admin123
+    ports:
+      - "5672:5672"      # AMQP
+      - "15672:15672"    # 管理控制台 http://localhost:15672 (admin/admin123)
+    volumes:
+      - scaffold_rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  nacos:
+    image: nacos/nacos-server:v2.4.3-slim
+    container_name: scaffold-nacos
+    environment:
+      MODE: standalone
+      PREFER_HOST_MODE: hostname
+      NACOS_AUTH_ENABLE: "true"
+      NACOS_AUTH_TOKEN: "SecretKey012345678901234567890123456789012345678901234567890123456789"
+      NACOS_AUTH_IDENTITY_KEY: "serverIdentity"
+      NACOS_AUTH_IDENTITY_VALUE: "security"
+    ports:
+      - "8849:8848"      # Nacos HTTP API + 控制台 http://localhost:8849/nacos (nacos/nacos)
+      - "9849:9848"      # Nacos gRPC
+    volumes:
+      - scaffold_nacos_data:/home/nacos/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:8848/nacos/v1/console/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+volumes:
+  scaffold_pg_data:
+  scaffold_redis_data:
+  scaffold_rabbitmq_data:
+  scaffold_nacos_data:

@@ -1,0 +1,87 @@
+/**
+ * 列表页通用布局：卡片固定视口高度，表格内部滚动。
+ *
+ * 用法：列表页根 <div> 加 class="list-page"（height:100% + flex column + overflow:hidden），
+ * 并给 <Table> 设 :scroll="{ y: <任意值> }"（仅为触发表头/表体分离的 DOM，实际高度由本样式接管）。
+ *
+ * 原理：沿 ant-design-vue Table 的 DOM 链逐层设 flex column + min-height:0，
+ * 让 .ant-table-body 撑满剩余空间并内部滚动；工具栏/分页等「非表格兄弟」默认
+ * flex-shrink:0 保持固有高度，分页固定在底部可见。
+ */
+
+.list-page {
+  height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.list-page > * {
+  flex-shrink: 0;
+}
+.list-page > .ant-card,
+.list-page > .ant-table-wrapper {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.list-page .ant-card {
+  display: flex;
+  flex-direction: column;
+}
+.list-page .ant-card-body {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.list-page .ant-card-body > * {
+  flex-shrink: 0;
+}
+.list-page .ant-card-body > .ant-spin-nested-loading,
+.list-page .ant-card-body > .ant-table-wrapper {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.list-page .ant-spin-nested-loading,
+.list-page .ant-spin-container {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.list-page .ant-table-wrapper {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.list-page .ant-table {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.list-page .ant-table-container {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.list-page .ant-table-header {
+  flex-shrink: 0;
+}
+.list-page .ant-table-body {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none !important;
+  overflow-y: auto;
+}
+.list-page .ant-table-pagination {
+  flex-shrink: 0;
+}

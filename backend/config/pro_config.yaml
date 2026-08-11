@@ -1,0 +1,198 @@
+# 生产环境配置
+
+# 服务器配置
+server:
+  host: "0.0.0.0"
+  port: 8081
+  debug: false
+
+# 数据库配置
+database:
+  host: "${PRO_DB_HOST:postgres}"
+  port: ${PRO_DB_PORT:5432}
+  name: "${PRO_DB_NAME:scaffold_pro}"
+  user: "${PRO_DB_USER:scaffold}"
+  password: "${PRO_DB_PASSWORD}"
+  # 连接池(共享 engine, 每 worker 进程)；按生产 PG 资源调，保守默认
+  db_pool_size: ${DB_POOL_SIZE:10}
+  db_max_overflow: ${DB_MAX_OVERFLOW:20}
+  db_pool_recycle: 300      # 回收僵死连接
+
+# Redis配置
+redis:
+  host: "${PRO_REDIS_HOST:redis}"
+  port: ${PRO_REDIS_PORT:6379}
+  db: ${PRO_REDIS_DB:1}
+  password: "${PRO_REDIS_PASSWORD}"
+  url: "${PRO_REDIS_URL}"
+  max_connections: ${REDIS_MAX_CONNECTIONS:100}
+
+# RabbitMQ配置（用于 taskiq broker）
+rabbitmq:
+  url: "${PRO_RABBITMQ_URL}"
+  host: "${PRO_RABBITMQ_HOST:rabbitmq}"
+  port: ${PRO_RABBITMQ_PORT:5672}
+  user: "${PRO_RABBITMQ_USER:admin}"
+  password: "${PRO_RABBITMQ_PASSWORD}"
+  vhost: "${PRO_RABBITMQ_VHOST:/}"
+
+# 异步任务配置 (Taskiq)
+async_task:
+  result_expire_time: 1800
+  scheduler:
+    key_prefix: "taskiq:schedule"
+    update_interval: 60
+  worker:
+    max_async_tasks: 100
+    max_prefetch: 10
+    workers: 2
+    shutdown_timeout: 60
+  queues:
+    default:
+      qos: 10
+      max_async_tasks: 100
+    email:
+      qos: 5
+      max_async_tasks: 200
+    report:
+      qos: 1
+      max_async_tasks: 5
+
+# 日志配置（生产强制 JSON）
+logging:
+  level: "INFO"
+  format: "json"
+  loggers:
+    taskiq: "WARNING"
+    taskiq.dependencies.ctx: "WARNING"
+    taskiq.worker: "WARNING"
+    sqlalchemy.engine: "WARNING"
+    httpx: "WARNING"
+    httpcore: "WARNING"
+    asyncio: "ERROR"
+    urllib3: "WARNING"
+    backend.general.nacos_client: "WARNING"
+
+# Nacos 服务注册发现配置
+nacos-http:
+  server: "${PRO_NACOS_HTTP_SERVER:nacos:8848}"
+  namespace: public
+  group: DEFAULT_GROUP
+  username: nacos
+  password: "${PRO_NACOS_PASSWORD:nacos}"
+
+nacos-grpc:
+  server: "${PRO_NACOS_GRPC_SERVER:nacos:9848}"
+  namespace: public
+  group: DEFAULT_GROUP
+  username: nacos
+  password: "${PRO_NACOS_PASSWORD:nacos}"
+  grpc_timeout: 5000
+  port_offset: 1000
+
+# API 认证配置
+security:
+  enabled: true
+  api_keys:
+    - name: "internal-service"
+      key: "${PRO_INTERNAL_API_KEY}"
+      permissions: ["read", "write"]
+    - name: "admin"
+      key: "${PRO_ADMIN_API_KEY}"
+      permissions: ["read", "write", "admin"]
+  jwt:
+    secret: "${PRO_JWT_SECRET}"
+    algorithm: "HS256"
+    expire_seconds: 3600
+  encryption_key: "${PRO_ENCRYPTION_KEY}"
+  excluded_paths:
+    - "/health"
+    - "/metrics"
+    - "/api/public/*"
+    - "/api/demo/auth/register"
+    - "/api/demo/auth/login"
+    - "/api/demo/auth/refresh-token"
+
+# Gateway 模块配置
+gateway:
+  server:
+    host: "0.0.0.0"
+    port: 8080
+    debug: false
+    workers: 2
+  nacos_registration:
+    ip: "127.0.0.1"
+    service_name: "gateway-service"
+    cluster_name: "DEFAULT"
+    weight: 1.0
+    version: "1.0.0"
+  proxy:
+    target_service: "demo-service"
+    timeout: 180
+    max_retries: 3
+    routes:
+      "/api/demo": "demo-service"
+
+# ================== Apps 共享配置 ==================
+apps:
+  database:
+    pool_size: 10
+    max_overflow: 5
+  jwt:
+    access_token_expire_seconds: 3600
+    refresh_token_expire_days: 30
+  password:
+    bcrypt_rounds: 12
+    min_length: 8
+  email:
+    smtp_host: "${PRO_SMTP_HOST}"
+    smtp_port: ${PRO_SMTP_PORT:465}
+    smtp_user: "${PRO_SMTP_USER}"
+    smtp_password: "${PRO_SMTP_PASSWORD}"
+    sender_name: "YourApp"
+    code_expire_seconds: 300
+    code_length: 6
+    send_interval: 60
+
+# ================== 示例业务服务 ==================
+demo_app:
+  server:
+    host: "0.0.0.0"
+    port: 8084
+    debug: false
+  nacos_registration:
+    ip: "127.0.0.1"
+    service_name: "demo-service"
+    cluster_name: "DEFAULT"
+    weight: 1.0
+    version: "1.0.0"
+  concurrency:
+    db_pool_size: 10
+    db_max_overflow: 5
+
+# API 速率限制配置
+rate_limit:
+  enabled: true
+  default_requests: 100
+  default_window: 60
+  strategy: "sliding_window"
+  key_prefix: "rl"
+  excluded_paths:
+    - "/health"
+    - "/metrics"
+  whitelisted_ips:
+    - "127.0.0.1"
+    - "::1"
+  per_endpoint_limits:
+    "/api/demo/auth/login":
+      requests: 5
+      window: 60
+    "/api/demo/auth/register":
+      requests: 3
+      window: 60
+    "/api/demo/auth/refresh-token":
+      requests: 20
+      window: 60
+    "/api/demo/auth/password":
+      requests: 3
+      window: 300
