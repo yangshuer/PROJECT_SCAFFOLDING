@@ -1,4 +1,4 @@
-# Scaffold — 企业级 Sanic 微服务脚手架
+# 企业级 Python Sanic 微服务脚手架
 
 从生产级 Sanic 微服务项目抽象的**干净、可独立运行、不带业务功能**的微服务脚手架：
 Nacos 服务发现 + Gateway 反向代理 + Taskiq 异步任务（RabbitMQ）+ PostgreSQL +
