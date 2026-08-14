@@ -9,6 +9,11 @@ venv/
 node_modules/
 dist/
 
+# ---- TS 编译产物（vue-tsc -b composite emit，勿入库）----
+*.tsbuildinfo
+frontend/webapp/vite.config.js
+frontend/webapp/vite.config.d.ts
+
 # ---- 运行产物 ----
 *.log
 .pids/
