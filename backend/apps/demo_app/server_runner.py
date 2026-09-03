@@ -180,7 +180,13 @@ def create_app() -> Sanic:
     @app.get("/health")
     async def health(request):
         from sanic.response import json as sanic_json
-        return sanic_json({"status": "ok", "service": "scaffold-demo-app"})
+
+        # 附带 Redis 连接池诊断（兑现 redis_pool.get_pool_stats 的监控用途）
+        from backend.core.cache.redis_pool import get_pool_stats
+
+        return sanic_json(
+            {"status": "ok", "service": "scaffold-demo-app", "redis_pool": get_pool_stats()}
+        )
 
     # ================== Nacos 服务注册/注销 ==================
     @app.before_server_start

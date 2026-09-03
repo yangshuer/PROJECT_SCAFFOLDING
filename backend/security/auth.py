@@ -295,27 +295,3 @@ def require_auth(permission: Optional[str] = None):
             return await f(request, *args, **kwargs)
         return decorated_function
     return decorator
-
-
-def optional_auth(f: Callable):
-    """
-    可选认证装饰器
-
-    如果提供了认证信息则验证，但不强制要求
-
-    使用示例:
-        @app.route("/api/data")
-        @optional_auth
-        async def data_route(request):
-            if request.ctx.authenticated:
-                # 返回私有数据
-                return {"private": True}
-            else:
-                # 返回公开数据
-                return {"private": False}
-    """
-    @wraps(f)
-    async def decorated_function(request: Request, *args, **kwargs):
-        # 认证信息已在中间件中处理
-        return await f(request, *args, **kwargs)
-    return decorated_function

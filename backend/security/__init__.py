@@ -8,17 +8,12 @@
 提供 API 认证和速率限制功能
 """
 
-from .auth import AuthMiddleware, require_auth, optional_auth
+from .auth import AuthMiddleware, require_auth
 from .rate_limiter import RateLimiter, rate_limit
-
-from .config import SecurityConfig, RateLimitConfig
 
 __all__ = [
     "AuthMiddleware",
     "require_auth",
-    "optional_auth",
     "RateLimiter",
     "rate_limit",
-    "SecurityConfig",
-    "RateLimitConfig",
 ]

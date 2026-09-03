@@ -81,7 +81,7 @@ services:
     restart: unless-stopped
 
   nacos:
-    # v2.5.2（对齐 FSYX 生产实践）；JVM 堆限额防本机内存被默认值吃满
+    # v2.5.2；JVM 堆限额防本机内存被默认值吃满
     image: nacos/nacos-server:v2.5.2
     container_name: scaffold-nacos
     environment:
