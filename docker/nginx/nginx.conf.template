@@ -1,0 +1,67 @@
+# ============================================================
+# Scaffold SPA 静态托管 nginx 模板
+#
+# 缓存策略（核心）：
+#   - index.html 入口强制 no-cache：保证用户拿到最新入口（引用最新 hash 的 JS
+#     chunk），避免 SPA 改版后浏览器沿用旧 index.html 跑老代码
+#   - /assets/ 一年 immutable 长缓存：Vite 产物文件名带内容 hash，可放心永久缓存
+#
+# 前端构建产物部署路径（对应 Jenkinsfile 的 CLOUD_VPS_PATH）：
+#   /var/www/scaffold/admin/    B 端管理后台
+#   /var/www/scaffold/webapp/   C 端用户 Web
+#
+# 前端直连网关（跨域）：webapp/admin 生产构建由 VITE_GATEWAY_URL 注入网关绝对
+# 地址，浏览器跨域直连，gateway 侧已放行 CORS——因此本模板无需 /api 反代。
+# 若希望同域反代，取消下方注释块并保留 proxy_pass。
+#
+# 部署：复制到目标主机 nginx 配置目录（如 /etc/nginx/conf.d/scaffold.conf），
+# 替换 server_name 为实际域名。
+# ============================================================
+
+# admin.example.com — B 端管理后台
+server {
+    listen 80;
+    server_name admin.example.com;
+    root /var/www/scaffold/admin;
+    index index.html;
+
+    location / {
+        # index.html 入口不缓存（见文件头缓存策略）
+        add_header Cache-Control "no-cache, no-store, must-revalidate";
+        try_files $uri $uri/ /index.html;
+    }
+
+    # 静态资源长缓存
+    location /assets/ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+    }
+
+    # ---- 可选：同域反代网关（替代跨域直连） ----
+    # location /api/ {
+    #     proxy_pass http://127.0.0.1:8080;
+    #     proxy_set_header Host $host;
+    #     proxy_set_header X-Real-IP $remote_addr;
+    #     proxy_http_version 1.1;
+    #     proxy_set_header Connection "";
+    #     proxy_read_timeout 180s;   # 对齐 gateway.proxy.timeout
+    # }
+}
+
+# www.example.com — C 端用户 Web
+server {
+    listen 80;
+    server_name www.example.com;
+    root /var/www/scaffold/webapp;
+    index index.html;
+
+    location / {
+        add_header Cache-Control "no-cache, no-store, must-revalidate";
+        try_files $uri $uri/ /index.html;
+    }
+
+    location /assets/ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+    }
+}

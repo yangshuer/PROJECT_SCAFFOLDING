@@ -1,0 +1,310 @@
+# ============================================================
+# Scaffold 生产环境 Docker Compose
+#
+# 启动:   docker compose -f docker/docker-compose.prod.yml up -d
+# 迁移:   docker compose -f docker/docker-compose.prod.yml --profile migrate run --rm migrate
+# 停止:   docker compose -f docker/docker-compose.prod.yml down
+# 停止+删卷: docker compose -f docker/docker-compose.prod.yml down -v  # ⚠️ 删除全部数据
+#
+# 项目名: scaffold-pro（与 dev 环境 scaffold-dev 隔离）
+#
+# 前提:
+#   1. 构建镜像: docker build -t scaffold-backend:latest -f backend/Dockerfile backend
+#   2. 配置 secrets: 在 docker/.env 填写所有密码/密钥（模板见 docker/.env.template），
+#      或 export 同名环境变量。compose 自动读取同目录 docker/.env。
+#
+# 设计要点（继承自 FSYX 生产实践）:
+#   - x-env / x-app YAML 锚点：全部应用容器共享环境与运行属性，新增服务只写差异
+#   - 密码全部走 ${VAR} 注入，仓库内不落任何真实密钥
+#   - PostgreSQL 仅绑定 127.0.0.1（loopback + SSH 隧道访问），不对 LAN/公网暴露
+#   - stop_grace_period: 30s ≥ worker 优雅关闭窗口（--wait-tasks-timeout 15
+#     + --shutdown-timeout 6 ≈ 21s），避免任务收尾到一半被 SIGKILL
+#   - PRO_NACOS_REGISTRATION_IP=<service>：容器名即 Nacos 注册 IP，服务间经
+#     Docker 内部 DNS 互通（网关转发不依赖宿主机端口）
+# ============================================================
+
+name: scaffold-pro
+
+# ---- 共享环境变量 (所有应用容器共用) ----
+x-env: &app-env
+  SERVER_START_MODE: pro
+  PRO_DB_HOST: postgres
+  PRO_DB_PORT: "5432"
+  PRO_DB_NAME: scaffold_pro
+  PRO_DB_USER: scaffold
+  PRO_DB_PASSWORD: "${PRO_DB_PASSWORD}"
+  PRO_REDIS_HOST: redis
+  PRO_REDIS_PORT: "6379"
+  PRO_REDIS_DB: "1"
+  PRO_REDIS_PASSWORD: "${PRO_REDIS_PASSWORD}"
+  PRO_REDIS_URL: "redis://:${PRO_REDIS_PASSWORD}@redis:6379/1"
+  PRO_RABBITMQ_HOST: rabbitmq
+  PRO_RABBITMQ_PORT: "5672"
+  PRO_RABBITMQ_USER: admin
+  PRO_RABBITMQ_PASSWORD: "${PRO_RABBITMQ_PASSWORD}"
+  PRO_RABBITMQ_VHOST: "/"
+  PRO_RABBITMQ_URL: "amqp://admin:${PRO_RABBITMQ_PASSWORD}@rabbitmq:5672/"
+  PRO_NACOS_HTTP_SERVER: nacos:8848
+  PRO_NACOS_GRPC_SERVER: nacos:9848
+  PRO_NACOS_PASSWORD: "${PRO_NACOS_PASSWORD}"
+  PRO_JWT_SECRET: "${PRO_JWT_SECRET}"
+  PRO_ENCRYPTION_KEY: "${PRO_ENCRYPTION_KEY}"
+  PRO_INTERNAL_API_KEY: "${PRO_INTERNAL_API_KEY}"
+  PRO_ADMIN_API_KEY: "${PRO_ADMIN_API_KEY}"
+  PRO_SMTP_HOST: "${PRO_SMTP_HOST}"
+  PRO_SMTP_PORT: "${PRO_SMTP_PORT}"
+  PRO_SMTP_USER: "${PRO_SMTP_USER}"
+  PRO_SMTP_PASSWORD: "${PRO_SMTP_PASSWORD}"
+  LOG_LEVEL: INFO
+  TZ: Asia/Shanghai
+
+# ---- 共享应用容器属性 ----
+x-app: &app-defaults
+  image: scaffold-backend:latest
+  networks:
+    - appnet
+  restart: unless-stopped
+  # taskiq worker 停止时需等待运行中任务收尾（entrypoint 的 --wait-tasks-timeout 15
+  # + --shutdown-timeout 6 ≈ 21s）。docker 默认 stop_grace_period=10s 会在优雅退出
+  # 完成前 SIGKILL，使 flags 失效。此处放宽到 30s 兜住；若调大 WAIT_TASKS_TIMEOUT 需同步调大。
+  # Sanic 服务秒级退出，不受影响（grace 是上限，进程退出即推进）。
+  stop_grace_period: 30s
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    rabbitmq:
+      condition: service_healthy
+    nacos:
+      condition: service_healthy
+
+services:
+  # ===========================================================
+  # 中间件 (4 个)
+  # ===========================================================
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: scaffold-pro-postgres
+    networks:
+      - appnet
+    ports:
+      - "127.0.0.1:5432:5432"   # 仅 loopback：供本机进程 + SSH 隧道转发访问，不对 LAN/公网暴露
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: scaffold_pro
+      POSTGRES_USER: scaffold
+      POSTGRES_PASSWORD: "${PRO_DB_PASSWORD}"
+      POSTGRES_INITDB_ARGS: "--encoding=UTF-8 --locale=C"
+      TZ: Asia/Shanghai
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U scaffold -d scaffold_pro"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:   { cpus: "4", memory: 8G }
+        reservations: { cpus: "2", memory: 2G }
+
+  redis:
+    image: redis:7-alpine
+    container_name: scaffold-pro-redis
+    networks:
+      - appnet
+    restart: unless-stopped
+    command: >
+      redis-server
+      --appendonly yes
+      --appendfsync everysec
+      --maxmemory 512mb
+      --maxmemory-policy allkeys-lru
+      --requirepass "${PRO_REDIS_PASSWORD}"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "--no-auth-warning", "-a", "${PRO_REDIS_PASSWORD}", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    deploy:
+      resources:
+        limits:   { cpus: "2", memory: 2G }
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: scaffold-pro-rabbitmq
+    networks:
+      - appnet
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: "${PRO_RABBITMQ_PASSWORD}"
+      RABBITMQ_DEFAULT_VHOST: "/"
+      TZ: Asia/Shanghai
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    deploy:
+      resources:
+        limits:   { cpus: "2", memory: 2G }
+
+  nacos:
+    image: nacos/nacos-server:v2.5.2
+    container_name: scaffold-pro-nacos
+    networks:
+      - appnet
+    restart: unless-stopped
+    environment:
+      MODE: standalone
+      NACOS_AUTH_ENABLE: "true"
+      NACOS_AUTH_IDENTITY_KEY: scaffold_pro_identity_key
+      NACOS_AUTH_IDENTITY_VALUE: "${PRO_NACOS_IDENTITY_VALUE}"
+      NACOS_AUTH_TOKEN: "${PRO_NACOS_AUTH_TOKEN}"
+      JVM_XMS: 256m
+      JVM_XMX: 384m
+      TZ: Asia/Shanghai
+    volumes:
+      - nacos_data:/home/nacos/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -o /dev/null -w '%{http_code}' http://localhost:8848/nacos/v1/console/health/readiness | grep 200"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    deploy:
+      resources:
+        limits:   { cpus: "2", memory: 1G }
+
+  # ===========================================================
+  # Sanic 微服务 (2 个) —— 新增业务服务照此结构追加
+  # ===========================================================
+
+  gateway:
+    <<: *app-defaults
+    container_name: scaffold-pro-gateway
+    environment:
+      <<: *app-env
+      SVC: gateway
+      PRO_NACOS_REGISTRATION_IP: gateway
+    ports:
+      - "8080:8080"   # 对外入口；如前置 nginx/frp 反代可改为仅 loopback 或换宿主端口
+    deploy:
+      resources:
+        limits:   { cpus: "2", memory: 1G }
+        reservations: { cpus: "1", memory: 512M }
+
+  demo_app:
+    <<: *app-defaults
+    container_name: scaffold-pro-demo-app
+    environment:
+      <<: *app-env
+      SVC: demo_app
+      PRO_NACOS_REGISTRATION_IP: demo_app
+    deploy:
+      resources:
+        limits:   { cpus: "2", memory: 1G }
+        reservations: { cpus: "1", memory: 512M }
+
+  # ===========================================================
+  # Taskiq Workers (3 个)
+  # ===========================================================
+
+  worker_broker:
+    <<: *app-defaults
+    container_name: scaffold-pro-worker-broker
+    environment:
+      <<: *app-env
+      SVC: broker
+    deploy:
+      resources:
+        limits:   { cpus: "2", memory: 1G }
+        reservations: { cpus: "1", memory: 512M }
+
+  worker_email:
+    <<: *app-defaults
+    container_name: scaffold-pro-worker-email
+    environment:
+      <<: *app-env
+      SVC: email_broker
+    deploy:
+      resources:
+        limits:   { cpus: "1", memory: 512M }
+
+  worker_report:
+    <<: *app-defaults
+    container_name: scaffold-pro-worker-report
+    environment:
+      <<: *app-env
+      SVC: report_broker
+    deploy:
+      resources:
+        limits:   { cpus: "1", memory: 512M }
+
+  # ===========================================================
+  # Taskiq Scheduler (定时任务)
+  # ===========================================================
+
+  scheduler:
+    <<: *app-defaults
+    container_name: scaffold-pro-scheduler
+    environment:
+      <<: *app-env
+      SVC: scheduler
+    deploy:
+      resources:
+        limits:   { cpus: "1", memory: 512M }
+
+  # ===========================================================
+  # 数据库迁移 (一次性，按需运行)
+  # ===========================================================
+
+  migrate:
+    image: scaffold-backend:latest
+    container_name: scaffold-pro-migrate
+    profiles:
+      - migrate
+    networks:
+      - appnet
+    environment:
+      <<: *app-env
+      SVC: migrate
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+# ===========================================================
+# 网络
+# ===========================================================
+
+networks:
+  appnet:
+    name: scaffold-pro-net
+    driver: bridge
+
+# ===========================================================
+# 数据卷（全部 named volume，Docker 管理生命周期）
+# ===========================================================
+
+volumes:
+  postgres_data:
+    name: scaffold-pro-postgres-data
+    # PG 数据，核心持久化卷
+  redis_data:
+    name: scaffold-pro-redis-data
+    # AOF + RDB 持久化，含缓存 + Taskiq result backend + 分布式信号量
+  rabbitmq_data:
+    name: scaffold-pro-rabbitmq-data
+    # 队列消息、用户/vhost 定义
+  nacos_data:
+    name: scaffold-pro-nacos-data
+    # 服务注册表、命名空间配置

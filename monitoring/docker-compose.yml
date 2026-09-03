@@ -1,0 +1,63 @@
+# ============================================================
+# Scaffold 可观测性栈（可选）：Loki 日志存储 + Promtail 采集 + Grafana 展示
+#
+# 与脚手架 structlog JSON 输出零改造匹配：promtail pipeline 解析
+# level/logger 字段为 label、RFC3339Nano 时间戳归一。
+#
+# 用法（在 monitoring/ 目录下执行）：
+#   cd monitoring
+#   docker compose up -d
+#   # Grafana: http://localhost:3000 (admin/admin)，Loki 数据源已自动注入
+#
+# 日志目录参数化：默认采集仓库内 backend/logs/（相对本目录 ../../backend/logs），
+# 部署在其他路径时用环境变量覆盖：
+#   LOG_DIR=/var/log/myapp docker compose up -d
+# ============================================================
+
+name: scaffold-monitoring
+
+services:
+  loki:
+    image: grafana/loki:3.4
+    container_name: scaffold-loki
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./loki/loki-config.yaml:/etc/loki/local-config.yaml
+      - loki-data:/loki
+    command: -config.file=/etc/loki/local-config.yaml
+    restart: unless-stopped
+    mem_limit: 512m
+
+  promtail:
+    image: grafana/promtail:3.4
+    container_name: scaffold-promtail
+    volumes:
+      - ./promtail/promtail-config.yaml:/etc/promtail/config.yml
+      # 宿主机日志目录 → 容器 /var/log/app；路径见文件头「日志目录参数化」
+      - ${LOG_DIR:-../../backend/logs}:/var/log/app:ro
+    command: -config.file=/etc/promtail/config.yml
+    depends_on:
+      - loki
+    restart: unless-stopped
+    mem_limit: 256m
+
+  grafana:
+    image: grafana/grafana:11.5
+    container_name: scaffold-grafana
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning
+      - grafana-data:/var/lib/grafana
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin   # 生产部署务必改强密码
+    depends_on:
+      - loki
+    restart: unless-stopped
+    mem_limit: 512m
+
+volumes:
+  loki-data:
+  grafana-data:

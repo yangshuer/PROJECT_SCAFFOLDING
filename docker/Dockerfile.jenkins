@@ -1,0 +1,59 @@
+# ============================================================
+# Scaffold Jenkins CI/CD 镜像
+#
+# 基于 Jenkins LTS，添加:
+#   - Docker CLI (访问宿主机 docker.sock)
+#   - Docker Compose 插件
+#   - rsync + openssh-client (前端部署到目标主机)
+#   - Node.js 22 (前端构建)
+#
+# 构建:
+#   docker build --network host -t scaffold-jenkins:latest -f docker/Dockerfile.jenkins docker/
+#   (需要 --network host 因为 Docker 构建网络可能无法直连 download.docker.com)
+# ============================================================
+
+FROM jenkins/jenkins:lts
+
+USER root
+
+# ---- 系统依赖 ----
+# docker-ce-cli:     访问宿主机 docker.sock (Docker-out-of-Docker)
+# docker-compose-plugin: docker compose 子命令
+# rsync + openssh-client: 前端构建产物部署到目标主机
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    gnupg \
+    rsync \
+    openssh-client \
+    && install -m 0755 -d /etc/apt/keyrings \
+    && curl -fsSL https://download.docker.com/linux/debian/gpg \
+        -o /etc/apt/keyrings/docker.asc \
+    && chmod a+r /etc/apt/keyrings/docker.asc \
+    && echo "deb [arch=$(dpkg --print-architecture) \
+        signed-by=/etc/apt/keyrings/docker.asc] \
+        https://download.docker.com/linux/debian bookworm stable" \
+        > /etc/apt/sources.list.d/docker.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
+        docker-ce-cli \
+        docker-compose-plugin \
+    && rm -rf /var/lib/apt/lists/*
+
+# ---- Node.js (前端构建) ----
+# Vite 需要 Node.js 20+
+RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
+    && rm -rf /var/lib/apt/lists/* \
+    && node -v && npm -v
+
+# ---- 允许 jenkins 用户使用 docker.sock ----
+# 宿主机 docker 组 GID 可能不是容器内的默认值，
+# 通过 docker-compose group_add 在运行时追加正确 GID
+RUN usermod -aG docker jenkins 2>/dev/null || true
+
+USER jenkins
+
+# ---- 环境变量 ----
+ENV TZ=Asia/Shanghai
+ENV JAVA_OPTS="-Djenkins.install.runSetupWizard=true -Duser.timezone=Asia/Shanghai"

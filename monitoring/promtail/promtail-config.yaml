@@ -1,0 +1,34 @@
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+
+positions:
+  filename: /tmp/positions.yaml
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+
+scrape_configs:
+  # 采集 structlog JSON 日志（backend/logs/*.log），解析 level/logger 为 label，
+  # 与脚手架 config/logging.py 的 JSON 输出格式对应
+  - job_name: scaffold
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          job: scaffold
+          environment: prod
+          __path__: /var/log/app/*.log
+    pipeline_stages:
+      - json:
+          expressions:
+            level: level
+            logger: logger
+            timestamp: timestamp
+            event: event
+      - labels:
+          level:
+          logger:
+      - timestamp:
+          source: timestamp
+          format: RFC3339Nano

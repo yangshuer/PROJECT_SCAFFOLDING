@@ -1,0 +1,54 @@
+# ============================================================
+# Scaffold Jenkins CI/CD — Docker Compose
+#
+# 启动（须先注入仓库宿主绝对路径）:
+#   REPO_HOST_DIR=/home/yang/Projects/scaffold \
+#     docker compose -f docker/docker-compose.jenkins.yml up -d
+#   （或用 ./docker/jenkins-setup.sh 一键管理，自动注入）
+# 停止: docker compose -f docker/docker-compose.jenkins.yml down
+# 日志: docker compose -f docker/docker-compose.jenkins.yml logs -f
+#
+# 首次启动后:
+#   1. 获取初始密码: docker exec scaffold-jenkins cat /var/jenkins_home/secrets/initialAdminPassword
+#   2. 浏览器打开 http://localhost:8088
+#   3. 输入初始密码，安装建议插件
+#   4. 创建管理员账户
+#   5. 创建 Pipeline Job → 指向 ${REPO_HOST_DIR}/Jenkinsfile
+#      （Jenkinsfile 头部 REPO_ROOT 改为同一绝对路径）
+#
+# 源码挂载采用「同路径挂载」：容器内路径 = 宿主机路径 = REPO_HOST_DIR，
+# 保证 Pipeline 内 docker build 上下文与 compose 文件路径一致。
+# ============================================================
+
+services:
+  jenkins:
+    image: scaffold-jenkins:latest
+    container_name: scaffold-jenkins
+    ports:
+      - "8088:8080"     # Jenkins Web UI
+    user: "1000:1000"    # 与宿主机源码文件 owner 一致（按实际 uid:gid 调整）
+    group_add:
+      - "${DOCKER_GID:-999}"   # 宿主机 docker 组 GID（jenkins-setup.sh start 时自动探测注入）
+    volumes:
+      # 数据持久化
+      - jenkins_home:/var/jenkins_home
+      # Docker 能力 (Docker-out-of-Docker)
+      - /var/run/docker.sock:/var/run/docker.sock
+      # 项目源码（同路径挂载：容器内路径 = 宿主机路径）
+      - ${REPO_HOST_DIR:?请设置 REPO_HOST_DIR=仓库宿主绝对路径}:${REPO_HOST_DIR}
+      # SSH 密钥（前端 rsync 部署；不需要可删）
+      - ${HOME}/.ssh:/var/jenkins_home/.ssh
+    environment:
+      TZ: Asia/Shanghai
+      JAVA_OPTS: "-Djenkins.install.runSetupWizard=true -Duser.timezone=Asia/Shanghai"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/login | grep 200"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+volumes:
+  jenkins_home:
+    name: scaffold-jenkins-home
