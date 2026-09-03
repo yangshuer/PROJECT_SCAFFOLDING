@@ -230,11 +230,23 @@ def create_app() -> Sanic:
                     params=params,
                     timeout=proxy_timeout,
                 )
-                content_type = resp_headers.get("Content-Type", "application/json")
+                # 透传上游响应头（如 X-Cache），剥离 hop-by-hop 头——它们属于
+                # 连接层语义，代理不应转发（RFC 7230 §6.1）
+                hop_by_hop = {
+                    "connection", "keep-alive", "proxy-authenticate",
+                    "proxy-authorization", "te", "trailers",
+                    "transfer-encoding", "upgrade",
+                }
+                headers = {
+                    k: v for k, v in resp_headers.items()
+                    if k.lower() not in hop_by_hop
+                }
+                content_type = headers.pop("Content-Type", "application/json")
                 return HTTPResponse(
                     body=body,
                     status=status,
                     content_type=content_type,
+                    headers=headers,
                 )
             except Exception as e:
                 logger.error(f"代理请求失败 [{service_name} {upstream_path}]: {e}")

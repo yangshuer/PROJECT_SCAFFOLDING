@@ -7,6 +7,7 @@ import {
 import { UserOutlined, DeleteOutlined, LogoutOutlined } from '@ant-design/icons-vue'
 import { useAuthStore } from '../stores/auth'
 import { listTodos, createTodo, updateTodo, deleteTodo, type Todo } from '../api/todo'
+import { formatDateTime } from '../utils/datetime'
 
 const router = useRouter()
 const auth = useAuthStore()
@@ -94,7 +95,10 @@ onMounted(refresh)
           <ul v-else class="todo-list">
             <li v-for="t in todos" :key="t.id" class="todo-item">
               <Checkbox :checked="t.done" @change="onToggle(t)" />
-              <span class="title" :class="{ done: t.done }">{{ t.title }}</span>
+              <div class="todo-main">
+                <span class="title" :class="{ done: t.done }">{{ t.title }}</span>
+                <span class="created-at">{{ formatDateTime(t.created_at) }}</span>
+              </div>
               <Button type="text" danger size="small" @click="onDelete(t)">
                 <DeleteOutlined />
               </Button>
@@ -124,6 +128,8 @@ onMounted(refresh)
   display: flex; align-items: center; gap: 12px;
   padding: 10px 4px; border-bottom: 1px solid var(--border);
 }
-.todo-item .title { flex: 1; min-width: 0; color: var(--text-primary); }
+.todo-item .title { min-width: 0; color: var(--text-primary); }
 .todo-item .title.done { color: var(--text-tertiary); text-decoration: line-through; }
+.todo-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.todo-item .created-at { font-size: 12px; color: var(--text-tertiary); }
 </style>

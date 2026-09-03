@@ -38,7 +38,8 @@ rabbitmq:
 
 # 异步任务配置 (Taskiq)
 async_task:
-  result_expire_time: 1800
+  # 任务结果过期时间 (秒)；生产 7 天，便于任务追溯/对账（dev 为 1800）
+  result_expire_time: 604800
   scheduler:
     key_prefix: "taskiq:schedule"
     update_interval: 60
@@ -119,9 +120,11 @@ gateway:
     host: "0.0.0.0"
     port: 8080
     debug: false
-    workers: 2
+    workers: 4  # 生产网关吞吐扩容（对齐 FSYX 生产实践；容器资源限额见 docker-compose.prod.yml）
   nacos_registration:
-    ip: "127.0.0.1"
+    # 容器编排下由 prod compose 注入服务容器名（容器名即 Nacos 注册 IP，
+    # 走 Docker 内部 DNS 互通）；裸机默认 127.0.0.1
+    ip: "${PRO_NACOS_REGISTRATION_IP:127.0.0.1}"
     service_name: "gateway-service"
     cluster_name: "DEFAULT"
     weight: 1.0
@@ -161,7 +164,7 @@ demo_app:
     port: 8084
     debug: false
   nacos_registration:
-    ip: "127.0.0.1"
+    ip: "${PRO_NACOS_REGISTRATION_IP:127.0.0.1}"
     service_name: "demo-service"
     cluster_name: "DEFAULT"
     weight: 1.0

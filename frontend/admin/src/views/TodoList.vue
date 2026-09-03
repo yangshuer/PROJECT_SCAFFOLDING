@@ -5,6 +5,7 @@ import {
 } from 'ant-design-vue'
 import { PlusOutlined } from '@ant-design/icons-vue'
 import { listTodos, createTodo, updateTodo, deleteTodo, type Todo } from '../api/todo'
+import { formatDateTime } from '../utils/datetime'
 
 const data = ref<Todo[]>([])
 const loading = ref(false)
@@ -82,6 +83,9 @@ onMounted(refresh)
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'done'">
             <Tag :color="record.done ? 'green' : 'default'">{{ record.done ? '已完成' : '待处理' }}</Tag>
+          </template>
+          <template v-else-if="column.key === 'created_at'">
+            {{ formatDateTime((record as Todo).created_at) }}
           </template>
           <template v-else-if="column.key === 'action'">
             <Button type="link" size="small" @click="onToggle(record as Todo)">

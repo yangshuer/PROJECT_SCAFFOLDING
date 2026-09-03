@@ -17,7 +17,7 @@ client.interceptors.request.use(async (config) => {
   return config
 })
 
-// 响应拦截器：401 用 refreshPromise 单例去重，避免并发请求重复刷新。
+// 响应拦截器：401 用 refreshPromise 单例去重；统一错误提示。
 client.interceptors.response.use(
   (res) => res,
   async (err) => {
@@ -31,10 +31,19 @@ client.interceptors.response.use(
         err.config.headers.Authorization = `Bearer ${auth.accessToken}`
         return client(err.config)
       }
-      router.push('/login')
-      return Promise.reject(err)
     }
 
+    const { message } = await import('ant-design-vue')
+    if (status === 401) {
+      message.error('登录已过期，请重新登录')
+      router.push('/login')
+    } else if (status === 403) {
+      message.error('无权限访问')
+    } else if (status && status >= 500) {
+      message.error(`服务器错误: ${err.response?.data?.message || status}`)
+    } else if (!err.response) {
+      message.error('网络连接失败，请检查后端服务')
+    }
     return Promise.reject(err)
   },
 )

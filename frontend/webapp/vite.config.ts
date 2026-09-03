@@ -7,6 +7,8 @@ export default defineConfig({
   server: {
     port: 5174,
     host: true,
+    // dev 响应禁缓存：防止浏览器/反代缓存 Vite 模块导致改代码不生效
+    headers: { 'Cache-Control': 'no-store' },
     proxy: {
       '/api': {
         target: 'http://localhost:8080',

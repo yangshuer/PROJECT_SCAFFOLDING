@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { ref, reactive } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { Card, Form, FormItem, Input, InputPassword, Button, Tabs, TabPane, message } from 'ant-design-vue'
 import { useAuthStore } from '../stores/auth'
 
+const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const activeTab = ref<'login' | 'register'>('login')
@@ -21,7 +22,8 @@ async function onLogin() {
   try {
     await auth.login(loginForm.email, loginForm.password)
     message.success('登录成功')
-    router.push('/todos')
+    // 守卫跳来时带 redirect，登录后回原目标页
+    router.push((route.query.redirect as string) || '/todos')
   } catch (e: any) {
     message.error(e.response?.data?.message || '登录失败')
   } finally {

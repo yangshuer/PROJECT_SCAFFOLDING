@@ -1,5 +1,23 @@
 # 开发环境配置
 
+# ================== 配置档中心（profiles） ==================
+# 机制：profiles.active 指向生效档；任意配置块加 use_profile: true 即继承该档字段，
+#       调用点自身字段优先生效（覆盖 profile 同名键）。切换档位只改 active 一行。
+# 解析在 config.py 的 _resolve_profiles：占位符展开后执行；无 profiles 段零影响；
+#       有 use_profile 标记却缺 profiles 段、或 active 无效 → 启动期直接抛 ValueError。
+# 下面是纯示例（无消费块，不生效）；真实用法示例：
+#   my_client:
+#     use_profile: true     # timeout/retries 取 profiles[active]
+#     timeout: 60           # 局部覆盖，优先于 profile 值
+profiles:
+  active: standard
+  standard:
+    timeout: 30
+    retries: 3
+  aggressive:
+    timeout: 10
+    retries: 5
+
 # 服务器配置（仅脚手架自身默认服务占位；gateway / demo_app 各自有独立 server 段）
 server:
   host: "0.0.0.0"
@@ -10,7 +28,7 @@ server:
 # 数据库配置
 database:
   host: "${DEV_DB_HOST:localhost}"
-  port: ${DEV_DB_PORT:5432}
+  port: ${DEV_DB_PORT:5433}
   name: "${DEV_DB_NAME:scaffold_dev}"
   user: "${DEV_DB_USER:scaffold}"
   password: "${DEV_DB_PASSWORD:scaffold_dev}"

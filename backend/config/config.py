@@ -104,6 +104,65 @@ def _expand_env_vars(obj):
     return obj
 
 
+# ================== 配置档解析（profiles.active） ==================
+
+def _has_profile_marker(node) -> bool:
+    """递归检查配置树里是否存在 use_profile 标记块"""
+    if isinstance(node, dict):
+        if "use_profile" in node:
+            return True
+        return any(_has_profile_marker(v) for v in node.values())
+    if isinstance(node, list):
+        return any(_has_profile_marker(v) for v in node)
+    return False
+
+
+def _resolve_profiles(raw):
+    """
+    把 profiles.active 指向的配置档合并进所有 use_profile 标记的调用点。
+
+    约定（见 dev_config.yaml「配置档中心」示例）:
+        profiles:
+          active: standard       # 切换档位只改这一行
+          standard: {timeout: 30, retries: 3}
+          aggressive: {timeout: 10, retries: 5}
+        <任意调用点块>:
+          use_profile: true      # 其余字段取 profiles[active]
+          timeout: 60            # 调用点自身字段优先生效（覆盖 profile 同名键）
+
+    未启用该机制的配置（无 profiles 段）原样返回零影响；
+    存在标记却缺 profiles 块、或 active 无效时直接抛错（fail-fast，
+    避免调用点拿到残缺配置只在运行期以降级行为暴露）。
+
+    必须在 _expand_env_vars 之后调用：profile 里的 ${VAR} 先展开再合并。
+    """
+    if not isinstance(raw, dict) or not isinstance(raw.get("profiles"), dict):
+        if _has_profile_marker(raw):
+            raise ValueError("配置里存在 use_profile 标记，但缺少 profiles 配置块")
+        return raw
+
+    profiles = raw["profiles"]
+    active = profiles.get("active")
+    base = profiles.get(active) if active else None
+    if not isinstance(base, dict):
+        raise ValueError(
+            f"profiles.active 无效: {active!r}（可选: {[k for k in profiles if k != 'active']}）"
+        )
+
+    def _walk(node):
+        if isinstance(node, dict):
+            if node.get("use_profile"):
+                merged = dict(base)
+                merged.update({k: v for k, v in node.items() if k != "use_profile"})
+                return _walk(merged)
+            return {k: _walk(v) for k, v in node.items()}
+        if isinstance(node, list):
+            return [_walk(v) for v in node]
+        return node
+
+    return _walk(raw)
+
+
 # ================== 读取配置信息 ==================
 
 def _load_config():
@@ -121,6 +180,7 @@ def _load_config():
         1. 加载对应的 .env.{mode} 文件到 os.environ（不覆盖已设 env）
         2. 读取 YAML 配置文件
         3. 递归展开所有 ${VAR} / ${VAR:default} 占位符
+        4. 解析 profiles 配置档：把 profiles[active] 合并进 use_profile 标记块
 
     返回:
         Box: 配置对象,支持点号访问
@@ -156,7 +216,10 @@ def _load_config():
     # 3. 展开 ${ENV} 占位符
     expanded = _expand_env_vars(raw)
 
-    return Box(expanded)
+    # 4. 解析 profiles 配置档（须在占位符展开后：profile 内 ${VAR} 先展开再合并）
+    resolved = _resolve_profiles(expanded)
+
+    return Box(resolved)
 
 
 Config = _load_config()

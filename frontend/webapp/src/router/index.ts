@@ -11,15 +11,23 @@ const router = createRouter({
   ],
 })
 
-// 路由守卫：未登录访问受保护页 → 跳登录。
-router.beforeEach((to) => {
+// 路由守卫：
+// - 受保护页：isAuthenticated 且 ensureValidToken() 通过（token 临过期先刷新）才放行，
+//   否则跳登录并带 redirect，登录后回原页。
+// - 登录页：已登录且 token 有效 → 直接回跳 redirect 目标页/首页，
+//   避免「没退出却被要求重新登录」；refresh 也失败时照常留在登录页。
+router.beforeEach(async (to) => {
   const auth = useAuthStore()
-  if (to.name !== 'login' && !auth.isAuthenticated) {
-    return { name: 'login' }
+  if (to.name === 'login') {
+    if (auth.isAuthenticated && (await auth.ensureValidToken())) {
+      return (to.query.redirect as string) || { name: 'todos' }
+    }
+    return
   }
-  if (to.name === 'login' && auth.isAuthenticated) {
-    return { name: 'todos' }
+  if (auth.isAuthenticated && (await auth.ensureValidToken())) {
+    return
   }
+  return { name: 'login', query: { redirect: to.fullPath } }
 })
 
 export default router
