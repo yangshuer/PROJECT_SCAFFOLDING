@@ -86,6 +86,13 @@ def create_app() -> Sanic:
     # 请求追踪（request_id 注入 + access log 治理）
     setup_request_tracing(app)
 
+    # ================== 速率限制中间件 ==================
+    # 从 yaml 顶层 rate_limit 段构造（Redis 检查时从共享池延迟获取，不可用 fail-open）
+    from backend.security.rate_limiter import RateLimiter
+
+    if RateLimiter.from_config(app, getattr(Config, "rate_limit", None)) is None:
+        logger.info("rate_limit 未配置，跳过限流中间件")
+
     # ================== 共享 Redis 连接池 ==================
     @app.before_server_start
     async def init_shared_redis(app):

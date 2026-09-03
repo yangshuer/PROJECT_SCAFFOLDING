@@ -125,6 +125,30 @@ def create_app() -> Sanic:
     # 请求追踪
     setup_request_tracing(app)
 
+    # ================== 速率限制中间件（边缘防护） ==================
+    # 网关层的全局/per-endpoint 限流，与下游服务各自独立计数（纵深防御）。
+    # Redis 池见下方生命周期钩子；池不可用时 fail-open，不阻断转发。
+    from backend.security.rate_limiter import RateLimiter
+
+    if RateLimiter.from_config(app, getattr(Config, "rate_limit", None)) is None:
+        logger.info("rate_limit 未配置，跳过限流中间件")
+
+    # ================== Redis 连接池（限流依赖） ==================
+    @app.before_server_start
+    async def init_gateway_redis(app):
+        try:
+            from backend.core.cache.redis_pool import init_redis_pool
+            await init_redis_pool()
+            logger.info("Gateway Redis pool initialized (for rate limiting)")
+        except Exception as e:
+            # 限流组件自身不阻断网关启动；池失败时中间件 fail-open
+            logger.warning(f"Gateway Redis pool init failed (non-fatal, rate limit degraded): {e}")
+
+    @app.before_server_stop
+    async def close_gateway_redis(app):
+        from backend.core.cache.redis_pool import close_redis_pool
+        await close_redis_pool()
+
     # 代理配置
     proxy_cfg = getattr(Config, "gateway", {}).get("proxy", {})
     target_service = proxy_cfg.get("target_service", "demo-service")
