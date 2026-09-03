@@ -163,7 +163,9 @@ curl -i http://localhost:8080/api/demo/todos -H "Authorization: Bearer $TOKEN"
 
 ### ⑤ 回归点
 
-- structlog 日志带 `request_id`（见 `gateway.log` / `demo_app.log`，由 `setup_request_tracing` 注入）
+- structlog 日志带 `request_id`（`setup_request_tracing` 注入）：gateway 生成/提取后
+  经 `x-request-id` 注入上游，HTTP 与异步任务日志共享同一链路 ID（任务投递用
+  `tracing.task_labels()` 携带 labels，worker 侧恢复）
 - 401 自动刷新不重复发起（前端 `stores/auth.ts` 的 `refreshPromise` 单例）
 - `./services.sh stop` 后 Nacos 实例自动注销（`deregister`）
 
@@ -201,8 +203,22 @@ curl -i http://localhost:8080/api/demo/todos -H "Authorization: Bearer $TOKEN"
 | Gateway 反向代理 | `apps/gateway/` + `service_client.py` | Nacos 发现 + 负载均衡 + 失败重试 + SSE/WS 透传 |
 | Taskiq 多队列 | `apps/async_task/` broker/email/report | 业务隔离 + `TaskPersistenceMiddleware` 落库审计 |
 | 数据层 | `core/database.py` + Alembic 单链 | 共享 engine + aware 北京时间统一 |
-| 认证/限流 | `security/` + `apps/common/auth/` | JWT + API-Key 双层 + 滑动窗口限流 |
+| 认证/限流 | `security/` + `apps/common/auth/` | JWT + API-Key 双层 + 滑动窗口限流（Redis Lua 原子，fail-open） |
 | 链路追踪 | `config/tracing.py` + structlog | request_id 贯穿 HTTP/任务 |
+
+**限流配置**（已接线 gateway + demo_app，两层独立计数纵深防御）：规则在 yaml 顶层
+`rate_limit:` 段——`per_endpoint_limits` 按路径精确/前缀匹配（如 login 5 次/分钟防爆破），
+未命中的路径走 `default_requests/default_window`；`excluded_paths` 与 `whitelisted_ips`
+跳过。路由级自定义用 `@rate_limit(requests=N, window=S)` 装饰器（优先级高于 yaml）。
+Redis 不可用时 fail-open 放行（限流组件自身不阻断业务）。新服务挂载一行：
+
+```python
+from backend.security.rate_limiter import RateLimiter
+RateLimiter.from_config(app, getattr(Config, "rate_limit", None))
+```
+
+**任务投递带链路标签**：`.kiq()` 投递时用 `task.kicker().with_labels(**task_labels()).kiq(...)`
+（`backend.config.tracing.task_labels` 采集当前 request_id），worker 侧日志即与触发请求同 ID。
 
 ---
 
@@ -304,8 +320,8 @@ cd backend
 ./start_scheduler.sh {start|stop|restart|status}
 
 # 测试（无需起中间件，DB 测试用内存 SQLite）
-.venv/bin/pytest                          # 全量
-.venv/bin/pytest -m unit                  # 仅单元测试
+.venv/bin/pytest                          # 默认排除 integration/e2e（见 pytest.ini）
+.venv/bin/pytest -m integration           # 集成测试（需 dev Redis 在跑）
 
 # 迁移
 .venv/bin/alembic -c apps/common/alembic.ini upgrade head
@@ -348,16 +364,19 @@ SPA 前端静态托管模板见 `docker/nginx/nginx.conf.template`
 ### 可观测性（监控日志栈）
 
 可选栈，独立于主链路：Loki + Promtail + Grafana，Promtail 按 structlog JSON 解析
-level/logger 为 label，与脚手架日志格式零改造匹配。
+level/logger 为 label，与脚手架日志格式零改造匹配。端口全部只绑 127.0.0.1（远程
+访问走 SSH 隧道），Promtail 采集位点持久化（重启断点续采）。
 
 ```bash
 cd monitoring
+cp .env.example .env        # 按需改 Grafana 管理密码（默认 admin/admin）
 docker compose up -d
-# Grafana: http://localhost:3000 (admin/admin)，Loki 数据源已自动注入
+# Grafana: http://localhost:3000，Loki 数据源 + 「Scaffold 概览」仪表盘自动注入
+#（日志量按级别 / 错误按 logger / 任务吞吐 / error+warning 日志流）
 ```
 
-日志目录默认取仓库内 `backend/logs/`（相对路径自动解析），部署在其他位置时：
-`LOG_DIR=/var/log/myapp docker compose up -d`。
+日志目录默认取仓库内 `backend/logs/`（相对 monitoring/ 为 `../backend/logs`），
+部署在其他位置时：`LOG_DIR=/var/log/myapp docker compose up -d`。
 
 ### CI/CD（Jenkins）
 
@@ -369,6 +388,9 @@ docker compose up -d
 Job 指向 `<REPO_ROOT>/Jenkinsfile`。流水线骨架：Test → Build Backend → 并行 Build
 Frontend（admin/webapp）→（可选 rsync 前端到 VPS）→ Migrate → Deploy Backend →
 Health Check；四个 SKIP 参数可跳过任一阶段。
+
+门禁行为：Test 阶段失败**阻塞构建**（`.venv` 缺失时现场按 requirements.txt 重建），
+前端构建走 `npm run build`（含 `vue-tsc` 类型检查），健康检查 3 次重试失败即失败。
 
 ---
 
@@ -387,6 +409,13 @@ Health Check；四个 SKIP 参数可跳过任一阶段。
    的 `${DEV_DB_PORT:...}` 默认值与 compose 映射。
 4. **配置档机制 fail-fast**：`use_profile: true` 标记块要求 `profiles` 段存在且
    `active` 有效，否则启动期直接 ValueError（防配置错误拖到运行期才暴露）。
+5. **`.gitignore` 裸 `.env.production` 会误伤前端**：该规则匹配任意层级——前端两份
+   占位网关配置（无密钥、必须入库）曾被误排除，fresh clone 生产构建拿到空
+   `VITE_GATEWAY_URL` 且**构建不报错**。忽略根部环境文件务必用 `/.env.production`
+   根锚定写法。
+6. **`vite.config.js` 会遮蔽 `vite.config.ts`**：Vite 解析顺序 `.js` 在前，编译产物
+   不慎入库后源码修改可能长期不生效。两端 tsconfig 均已把 `vue-tsc -b` 产物重定向
+   到 `node_modules/.tmp`，勿回退；新增前端工程时照抄该配置。
 
 ---
 

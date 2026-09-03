@@ -13,8 +13,12 @@ admin B 端）统一 Ant Design Vue 4.x。**不带业务功能，clone 后改名
 - `frontend/`：`webapp/`（5174）、`admin/`（5173）、`dev.sh`
 - `docker/`：`docker-compose.prod.yml`（生产编排）、`.env.template`（secrets 模板）、
   `nginx/nginx.conf.template`（SPA 托管）、Jenkins 三件套
-- `monitoring/`：Loki + Promtail + Grafana 日志栈（可选）
+- `monitoring/`：Loki + Promtail + Grafana 日志栈（可选，含概览 dashboard provisioning）
 - 根部：`docker-compose.yml`（dev 中间件）、`Jenkinsfile`
+
+> 前端两端 `src/api/client.ts`、`stores/auth.ts`、`utils/` 为跨端镜像文件，改动必须
+> 同步另一端（文件头有标注）；tsconfig 的 vue-tsc 产物已重定向到 `node_modules/.tmp`，
+> 勿让编译产物回流源码目录。
 
 ## 启动顺序（AI 协作者必读）
 
@@ -60,6 +64,17 @@ tail -f logs/tasks.log          # 异步任务执行
 - **.env 加载顺序**：`backend/.env` → `config/.env.{mode}`（不覆盖已设 env，命令行优先）。
 - **生产注册 IP**：`pro_config.yaml` 的 `nacos_registration.ip` 读
   `${PRO_NACOS_REGISTRATION_IP:127.0.0.1}`，容器编排下由 prod compose 注入服务容器名。
+- **限流**（yaml 顶层 `rate_limit:` 段，gateway/demo_app 均已挂载）：`per_endpoint_limits`
+  按路径精确/前缀匹配，`@rate_limit` 装饰器优先于 yaml；Redis 不可用 fail-open。
+  新服务挂载：`RateLimiter.from_config(app, getattr(Config, "rate_limit", None))`。
+- **CORS 来源**：`gateway.cors_origins` / `demo_app.cors_origins`（pro 走
+  `${PRO_CORS_ORIGINS}` 逗号串），缺省保守回退本地 dev 前端，**不回退 `*`**。
+- **密钥 fail-fast**：`security.jwt.secret` 为空/占位时 `common/auth/token.py` 直接
+  RuntimeError，绝不静默用弱密钥签名（DEV_JWT_SECRET / PRO_JWT_SECRET 必须设置）。
+- **任务崩溃对账**：`async_task.persistence.stale_running_minutes`（默认 30）——worker
+  启动时把超时无更新的 running 记录标记 failed；有超过该时长的常驻长任务须调大。
+- **任务投递带链路标签**：`task.kicker().with_labels(**task_labels()).kiq(...)`（
+  `config/tracing.py:task_labels`），worker 日志与触发请求共享 request_id。
 
 ## Docker 生产部署
 
@@ -76,11 +91,13 @@ docker compose -f docker/docker-compose.prod.yml up -d
 ## 可观测性（可选栈）
 
 ```bash
-cd monitoring && docker compose up -d   # Grafana http://localhost:3000 (admin/admin)
+cd monitoring && cp .env.example .env && docker compose up -d
+# Grafana http://127.0.0.1:3000；「Scaffold 概览」dashboard 已自动 provisioning
 ```
 
-Promtail 采集 `backend/logs/*.log`（路径经 `LOG_DIR` 环境变量参数化），按 structlog
-JSON 解析 level/logger 为 label。日志栈独立于主链路，不起也不影响服务。
+Promtail 采集 `backend/logs/*.log`（默认相对 monitoring/ 的 `../backend/logs`，经
+`LOG_DIR` 参数化；采集位点持久化到卷），按 structlog JSON 解析 level/logger 为
+label。端口全部绑 127.0.0.1，日志栈独立于主链路，不起也不影响服务。
 
 ## CI/CD（Jenkins）
 
@@ -91,6 +108,9 @@ JSON 解析 level/logger 为 label。日志栈独立于主链路，不起也不�
 启用前必改两处：Jenkinsfile 头部 `REPO_ROOT`（仓库宿主绝对路径）+ Jenkins Job 指向
 `<REPO_ROOT>/Jenkinsfile`。流水线骨架：Test → Build Backend → 并行 Build Frontend →
 （可选 rsync 前端）→ Migrate → Deploy → Health Check，四参数可跳过任一阶段。
+**门禁为硬门禁**：测试失败阻塞构建（venv 缺失现场重建；pytest.ini 默认排除
+integration/e2e，集成测试显式 `pytest -m integration`）；前端 `npm run build` 含
+vue-tsc 类型检查；健康检查重试 3 次失败即失败。
 
 ## 已知陷阱（踩坑记录，勿重蹈）
 
@@ -105,6 +125,13 @@ JSON 解析 level/logger 为 label。日志栈独立于主链路，不起也不�
 4. **Nacos 抢跑**：宿主机重启后 Docker restart 策略不评估 depends_on 健康条件，
    app 可能抢在 Nacos 前启动 → entrypoint 软等待 + 进程内 `ensure_registered`
    兜底，两层都不可删。
+5. **`.gitignore` 裸 `.env.production` 误伤前端**：匹配任意层级，前端占位网关配置
+   曾被误排除（fresh clone 生产构建拿到空 `VITE_GATEWAY_URL` 且构建不报错）；
+   忽略根部环境文件必须用 `/.env.production` 根锚定。
+6. **`vite.config.js` 遮蔽 `.ts`**：Vite 解析 `.js` 在前，编译产物不慎入库会让源码
+   修改不生效；两端 tsconfig 已重定向产物到 `node_modules/.tmp`，勿回退。
+7. **同机栈端口偏移**：本机 dev 中间件实际经根部 `.env` 用 5434/6380/5673/8850
+   （`backend/config/.env.dev` 对齐），README 中的 5433 等默认值仅在无覆盖时生效。
 
 ## 新增微服务
 
