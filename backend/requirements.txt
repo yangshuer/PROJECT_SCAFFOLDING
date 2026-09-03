@@ -35,7 +35,7 @@ sqlalchemy[asyncio]==2.0.41
 asyncpg==0.31.0
 alembic==1.13.0
 greenlet==3.2.4
-aiosqlite==0.22.1            # 仅测试用：内存 SQLite 回归测试
+aiosqlite==0.22.1              # 跨方言 SQLite（测试内存库）；pytest-timeout 见下
 
 # ==================== 缓存 / 消息队列 / 异步任务 (Taskiq) ====================
 redis==7.3.0
@@ -85,3 +85,4 @@ yarl==1.23.0
 iniconfig==2.3.0
 packaging==24.2
 pluggy==1.6.0
+pytest-timeout==2.3.1           # CI 防测试挂死（--timeout，Jenkinsfile Test 阶段依赖）

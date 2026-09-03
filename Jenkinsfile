@@ -86,7 +86,7 @@ pipeline {
         }
 
         // ============================================================
-        // Stage 2: Test (单元测试)
+        // Stage 2: Test (单元测试) — 测试失败必须阻塞构建，不做尽力而为
         // ============================================================
         stage('Test') {
             when { expression { !params.SKIP_TESTS } }
@@ -94,13 +94,14 @@ pipeline {
                 echo '🧪 运行单元测试...'
                 sh '''
                     cd "${REPO_ROOT}/backend"
-                    if [ -f .venv/bin/pytest ]; then
-                        .venv/bin/pytest -m unit --timeout=120 -q 2>&1 || {
-                            echo "⚠️  部分测试失败，继续构建..."
-                        }
-                    else
-                        echo "⚠️  .venv 不存在，跳过测试 (Jenkins 容器内无 venv，可通过 SKIP_TESTS=true 跳过)"
+                    if [ ! -f .venv/bin/pytest ]; then
+                        echo ".venv 不存在，现场重建（对齐 scripts/setup_venv.sh）..."
+                        python3 -m venv .venv
+                        .venv/bin/python -m pip install --quiet --upgrade pip
+                        .venv/bin/pip install --quiet -r requirements.txt
                     fi
+                    # pytest.ini 默认排除 integration/e2e（需外部中间件），此处跑单测全集
+                    .venv/bin/pytest --timeout=120 -q
                 '''
             }
         }
@@ -133,7 +134,7 @@ pipeline {
                         sh '''
                             cd "${REPO_ROOT}/frontend/admin"
                             npm ci --registry=https://registry.npmmirror.com
-                            npx vite build
+                            npm run build
                         '''
                     }
                 }
@@ -143,7 +144,7 @@ pipeline {
                         sh '''
                             cd "${REPO_ROOT}/frontend/webapp"
                             npm ci --registry=https://registry.npmmirror.com
-                            npx vite build
+                            npm run build
                         '''
                     }
                 }
