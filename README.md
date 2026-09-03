@@ -18,6 +18,10 @@ clone 后改名即可开新项目。
 - [新增一个微服务](#新增一个微服务)
 - [自定义项目名（改名）](#自定义项目名改名)
 - [常用命令](#常用命令)
+- [Docker 生产部署](#docker-生产部署)
+- [可观测性（监控日志栈）](#可观测性监控日志栈)
+- [CI/CD（Jenkins）](#cicdjenkins)
+- [已知陷阱](#已知陷阱)
 - [设计规范](#设计规范)
 
 ---
@@ -38,8 +42,20 @@ docker compose up -d
 docker compose ps          # 等 4 个服务都 healthy（Nacos 慢启动约 20–30s）
 ```
 
+- PostgreSQL：`localhost:5433`（5433→5432，避开同机生产栈占用的 5432）
 - Nacos 控制台：http://localhost:8849/nacos （`nacos` / `nacos`）
 - RabbitMQ 控制台：http://localhost:15672 （`admin` / `admin123`）
+
+> **Nacos v2.5.2 首次启动必须初始化 admin 用户**（v2.4.x 会自动创建 `nacos/nacos`，
+> v2.5+ 出于安全不再默认创建；跳过此步服务注册会一直 403）：
+>
+> ```bash
+> curl -X POST http://localhost:8849/nacos/v1/auth/users/admin -d "password=nacos"
+> ```
+>
+> 只需在**空数据卷首次启动**后执行一次；`down -v` 重置卷后需重新执行。
+> 同机多栈端口冲突？复制根部 `.env.example` 为 `.env` 改宿主端口，
+> 并同步 `backend/config/.env.dev` 的连接端口。
 
 ### 2. 后端环境 + 数据库迁移
 
@@ -195,7 +211,15 @@ curl -i http://localhost:8080/api/demo/todos -H "Authorization: Bearer $TOKEN"
 ```
 scaffold/
 ├── README.md                 # 本文件
+├── AGENTS.md                 # 项目约定 + 运维 runbook（启动顺序/排查/陷阱）
+├── Jenkinsfile               # CI/CD 流水线（Test→Build→Migrate→Deploy→Health）
 ├── docker-compose.yml        # 开发中间件一键起栈
+├── docker/
+│   ├── docker-compose.prod.yml   # 生产编排（4 中间件 + 全部应用容器）
+│   ├── .env.template             # 生产 secrets 模板（生成命令注释）
+│   ├── nginx/nginx.conf.template # SPA 静态托管（缓存策略）
+│   ├── Dockerfile.jenkins / docker-compose.jenkins.yml / jenkins-setup.sh
+├── monitoring/               # 可观测性栈（Loki+Promtail+Grafana，可选）
 ├── docs/DESIGN.md            # 设计规范（色彩/字体/间距/圆角/a11y）
 ├── backend/
 │   ├── services.sh           # gateway + demo_app 启停
@@ -204,7 +228,7 @@ scaffold/
 │   ├── requirements.txt      # 裁剪后的企业级依赖（无 LLM/支付/爬虫）
 │   ├── Dockerfile            # 单镜像多入口（$SVC 分发）
 │   ├── docker/entrypoint.sh
-│   ├── config/               # config.py (Box 单例) + dev/pro yaml + .env.*
+│   ├── config/               # config.py (Box 单例 + profiles 配置档) + dev/pro yaml + .env.*
 │   ├── core/                 # database / db_types / cache(redis+cached_api)
 │   ├── general/              # nacos_client (HTTP, 自愈注册)
 │   ├── security/             # AuthMiddleware + RateLimiter
@@ -301,16 +325,68 @@ cd webapp && npm run build   # → dist/
 
 ### Docker 生产部署
 
+完整生产编排见 `docker/docker-compose.prod.yml`（x-env/x-app 锚点复用、secrets 注入、
+PG 仅 loopback、资源限额、优雅关闭联动、migrate 一次性 profile）：
+
 ```bash
-# 构建后端镜像（单镜像多入口，$SVC 选择服务）
+# 1. 构建后端镜像（单镜像多入口，$SVC 选择服务）
 docker build -t scaffold-backend:latest -f backend/Dockerfile backend
 
-# 运行示例
-docker run -e SVC=gateway -e SERVER_START_MODE=pro --env-file backend/config/.env.prod scaffold-backend:latest
+# 2. 配置生产 secrets（.gitignore 已排除 docker/.env）
+cp docker/.env.template docker/.env     # 填入全部 change-me 值
 
-# 容器内迁移
-docker run --rm -e SVC=migrate -e SERVER_START_MODE=pro --env-file backend/config/.env.prod scaffold-backend:latest
+# 3. 数据库迁移（一次性）
+docker compose -f docker/docker-compose.prod.yml --profile migrate run --rm migrate
+
+# 4. 起全栈：4 中间件 + gateway + demo_app + 3 worker + scheduler
+docker compose -f docker/docker-compose.prod.yml up -d
 ```
+
+SPA 前端静态托管模板见 `docker/nginx/nginx.conf.template`
+（index.html no-cache + /assets/ 一年 immutable）。
+
+### 可观测性（监控日志栈）
+
+可选栈，独立于主链路：Loki + Promtail + Grafana，Promtail 按 structlog JSON 解析
+level/logger 为 label，与脚手架日志格式零改造匹配。
+
+```bash
+cd monitoring
+docker compose up -d
+# Grafana: http://localhost:3000 (admin/admin)，Loki 数据源已自动注入
+```
+
+日志目录默认取仓库内 `backend/logs/`（相对路径自动解析），部署在其他位置时：
+`LOG_DIR=/var/log/myapp docker compose up -d`。
+
+### CI/CD（Jenkins）
+
+```bash
+./docker/jenkins-setup.sh all     # build + start，Web UI http://localhost:8088
+```
+
+启用前必改两处：根部 `Jenkinsfile` 头部 `REPO_ROOT`（仓库宿主绝对路径）+ Jenkins
+Job 指向 `<REPO_ROOT>/Jenkinsfile`。流水线骨架：Test → Build Backend → 并行 Build
+Frontend（admin/webapp）→（可选 rsync 前端到 VPS）→ Migrate → Deploy Backend →
+Health Check；四个 SKIP 参数可跳过任一阶段。
+
+---
+
+## 已知陷阱
+
+踩坑记录（详见 [AGENTS.md](AGENTS.md) 同名章节），克隆新项目前值得通读：
+
+1. **uvloop × httpx 流式读 × SSE 写同进程交织**：uvloop 0.21/0.22 下同一事件循环
+   里「httpx 流式客户端读 + Sanic SSE 服务端写」会间歇性整流丢失，完整上下文升级
+   SIGSEGV，上游无修复（uvloop issue #706）。典型触发场景：同进程做 LLM 流式代理
+   ——此类服务应 `USE_UVLOOP = False`。脚手架当前组合（gateway 用 aiohttp 透传）
+   不受影响。
+2. **前端时间展示**：后端 ISO 串已带 `+08:00` 偏移，勿再追加 `Z`（Invalid Date →
+   渲染 NaN）；统一用两端 `utils/datetime.ts` 的 `formatDateTime`。
+3. **dev PG 端口 5433**：避开同机生产栈占用的 5432；改端口须同步 `dev_config.yaml`
+   的 `${DEV_DB_PORT:...}` 默认值与 compose 映射。
+4. **配置档机制 fail-fast**：`use_profile: true` 标记块要求 `profiles` 段存在且
+   `active` 有效，否则启动期直接 ValueError（防配置错误拖到运行期才暴露）。
 
 ---
 
