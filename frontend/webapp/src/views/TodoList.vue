@@ -22,7 +22,8 @@ async function refresh() {
     // 列表接口在后端套了 cached_api（key 含 user_id），响应头 X-Cache: HIT/MISS 可观察。
     todos.value = await listTodos()
   } catch (e: any) {
-    message.error(e.response?.data?.message || '加载失败')
+    // 401 由 axios 拦截器统一提示并跳登录页，页面不重复 toast
+    if (e.response?.status !== 401) message.error(e.response?.data?.message || '加载失败')
   } finally {
     loading.value = false
   }

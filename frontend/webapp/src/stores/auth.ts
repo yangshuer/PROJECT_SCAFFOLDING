@@ -56,7 +56,12 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function _doRefresh(): Promise<boolean> {
-    if (!refreshTokenValue.value) return false
+    if (!refreshTokenValue.value) {
+      // 无 refresh token 的会话不可恢复——与服务端拒绝刷新同语义，
+      // 必须清空本地状态，否则路由守卫仍视为已登录、把 /login 弹回业务页
+      _clear()
+      return false
+    }
     try {
       const res = await apiRefreshToken(refreshTokenValue.value)
       accessToken.value = res.access_token

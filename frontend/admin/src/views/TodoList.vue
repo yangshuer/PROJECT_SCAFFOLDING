@@ -23,7 +23,8 @@ async function refresh() {
   try {
     data.value = await listTodos()
   } catch (e: any) {
-    message.error(e.response?.data?.message || '加载失败')
+    // 401 由 axios 拦截器统一提示并跳登录页，页面不重复 toast
+    if (e.response?.status !== 401) message.error(e.response?.data?.message || '加载失败')
   } finally {
     loading.value = false
   }
