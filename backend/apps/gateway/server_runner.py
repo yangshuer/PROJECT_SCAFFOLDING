@@ -198,6 +198,11 @@ def create_app() -> Sanic:
             k: v for k, v in request.headers.items()
             if k.lower() in FORWARD_HEADERS
         }
+        # 注入网关侧 request_id（由 setup_request_tracing 提取/生成），使下游服务
+        # 与网关共享同一链路 ID——客户端未带时由网关生成统一分发，带了则以网关侧为准
+        rid = getattr(request.ctx, "request_id", "")
+        if rid:
+            forward_headers["x-request-id"] = rid
         params = dict(request.args) if request.args else None
         is_streaming = (
             request.method == "POST"

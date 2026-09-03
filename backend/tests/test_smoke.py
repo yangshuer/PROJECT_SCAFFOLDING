@@ -110,3 +110,19 @@ def test_todo_create_validates_title_length():
     with pytest.raises(Exception):
         TodoCreate(title="")  # min_length=1
     TodoCreate(title="买牛奶")  # 合法
+
+
+# ================== 任务链路追踪标签 ==================
+
+def test_task_labels_reflects_structlog_context():
+    """task_labels 从 structlog contextvars 采集 request_id；无绑定时返回空 dict"""
+    import structlog
+
+    from backend.config.tracing import task_labels
+
+    structlog.contextvars.bind_contextvars(request_id="rid-abc123")
+    try:
+        assert task_labels() == {"request_id": "rid-abc123"}
+    finally:
+        structlog.contextvars.unbind_contextvars("request_id")
+    assert task_labels() == {}

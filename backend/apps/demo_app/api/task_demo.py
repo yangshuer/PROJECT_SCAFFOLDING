@@ -31,7 +31,13 @@ async def seed_task(request: Request):
         f"用户 {user.get('id')} 通过 demo_app 触发了一次异步邮件任务（TaskPersistenceMiddleware 会落 task_records）。",
     ) if request.json else "Scaffold 异步任务示例正文"
 
-    task = await send_email.kiq(to=to, subject=subject, body=body)
+    # with_labels 携带 request_id（tracing.task_labels 采集），worker 侧
+    # TaskLoggingMiddleware 从 labels 恢复——HTTP 与任务日志共享同一链路 ID
+    from backend.config.tracing import task_labels
+
+    task = await send_email.kicker().with_labels(**task_labels()).kiq(
+        to=to, subject=subject, body=body
+    )
 
     return sanic_json({
         "status": "queued",
