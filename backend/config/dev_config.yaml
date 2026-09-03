@@ -55,6 +55,12 @@ async_task:
   # 任务结果过期时间 (秒)
   result_expire_time: 1800
 
+  # 持久化（TaskPersistenceMiddleware）
+  persistence:
+    # worker 崩溃对账阈值：running 记录超过该分钟数无更新，worker 启动时标记 failed；
+    # 有超过此时长的常驻长任务时调大（存活 worker 的任务无 DB 写入，会被误标）
+    stale_running_minutes: 30
+
   # 调度器配置
   scheduler:
     key_prefix: "taskiq:schedule"
@@ -102,16 +108,6 @@ nacos-http:
   group: DEFAULT_GROUP
   username: nacos
   password: "${DEV_NACOS_PASSWORD:nacos}"
-
-# Nacos gRPC 配置（脚手架当前只用 HTTP 客户端，此段保留备将来启用 gRPC 客户端）
-nacos-grpc:
-  server: "${DEV_NACOS_GRPC_SERVER:localhost:9849}"
-  namespace: public
-  group: DEFAULT_GROUP
-  username: nacos
-  password: "${DEV_NACOS_PASSWORD:nacos}"
-  grpc_timeout: 5000
-  port_offset: 1000
 
 # API 认证配置
 security:

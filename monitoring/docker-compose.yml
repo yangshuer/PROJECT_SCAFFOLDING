@@ -6,12 +6,15 @@
 #
 # 用法（在 monitoring/ 目录下执行）：
 #   cd monitoring
+#   cp .env.example .env   # 按需改 Grafana 管理密码（默认 admin，仅监听本机）
 #   docker compose up -d
-#   # Grafana: http://localhost:3000 (admin/admin)，Loki 数据源已自动注入
+#   # Grafana: http://localhost:3000，Loki 数据源与「Scaffold 概览」仪表盘已自动注入
 #
-# 日志目录参数化：默认采集仓库内 backend/logs/（相对本目录 ../../backend/logs），
+# 日志目录参数化：默认采集仓库内 backend/logs/（相对本目录 ../backend/logs），
 # 部署在其他路径时用环境变量覆盖：
 #   LOG_DIR=/var/log/myapp docker compose up -d
+#
+# 端口全部绑 127.0.0.1（观测栈不对外暴露；需要远程访问时走 SSH 隧道）。
 # ============================================================
 
 name: scaffold-monitoring
@@ -21,7 +24,7 @@ services:
     image: grafana/loki:3.4
     container_name: scaffold-loki
     ports:
-      - "3100:3100"
+      - "127.0.0.1:3100:3100"
     volumes:
       - ./loki/loki-config.yaml:/etc/loki/local-config.yaml
       - loki-data:/loki
@@ -34,8 +37,11 @@ services:
     container_name: scaffold-promtail
     volumes:
       - ./promtail/promtail-config.yaml:/etc/promtail/config.yml
-      # 宿主机日志目录 → 容器 /var/log/app；路径见文件头「日志目录参数化」
-      - ${LOG_DIR:-../../backend/logs}:/var/log/app:ro
+      # 宿主机日志目录 → 容器 /var/log/app；相对路径相对本 compose 文件所在目录
+      # （monitoring/ 的上级即仓库根，故为 ../backend/logs）
+      - ${LOG_DIR:-../backend/logs}:/var/log/app:ro
+      # 采集位点持久化：容器重启后从断点续采，不重复推送
+      - promtail-positions:/positions
     command: -config.file=/etc/promtail/config.yml
     depends_on:
       - loki
@@ -43,16 +49,17 @@ services:
     mem_limit: 256m
 
   grafana:
-    image: grafana/grafana:11.5
+    image: grafana/grafana:11.5.2
     container_name: scaffold-grafana
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning
+      - ./grafana/dashboards:/var/lib/grafana/dashboards
       - grafana-data:/var/lib/grafana
     environment:
-      - GF_SECURITY_ADMIN_USER=admin
-      - GF_SECURITY_ADMIN_PASSWORD=admin   # 生产部署务必改强密码
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}
     depends_on:
       - loki
     restart: unless-stopped
@@ -61,3 +68,4 @@ services:
 volumes:
   loki-data:
   grafana-data:
+  promtail-positions:
