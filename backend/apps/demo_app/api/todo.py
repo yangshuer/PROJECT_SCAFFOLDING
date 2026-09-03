@@ -81,6 +81,9 @@ async def delete_todo(request: Request, todo_id: str):
 
 
 async def invalidate_my_todos(request: Request):
-    """失效当前用户的 Todo 列表缓存（写操作后调用）"""
-    from backend.core.cache import invalidate_keys
-    await invalidate_keys(f"todos:list:user_id={request.ctx.user['id']}:*")
+    """失效当前用户的 Todo 列表缓存（写操作后调用）。
+
+    用 invalidate_for 与写键同源派生模式，杜绝手工拼 pattern 拼错。
+    """
+    from backend.core.cache import invalidate_for
+    await invalidate_for("todos:list", user_id=request.ctx.user["id"])

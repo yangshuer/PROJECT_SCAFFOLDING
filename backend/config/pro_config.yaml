@@ -121,6 +121,9 @@ gateway:
     port: 8080
     debug: false
     workers: 4  # 生产网关吞吐扩容（对齐 FSYX 生产实践；容器资源限额见 docker-compose.prod.yml）
+  # CORS 允许来源：逗号分隔，生产必须设置为真实前端域名
+  # （缺省保守回退本地 dev 前端，宁可拒绝跨域也不放开 "*"）
+  cors_origins: "${PRO_CORS_ORIGINS:http://localhost:5173,http://localhost:5174}"
   nacos_registration:
     # 容器编排下由 prod compose 注入服务容器名（容器名即 Nacos 注册 IP，
     # 走 Docker 内部 DNS 互通）；裸机默认 127.0.0.1
@@ -163,6 +166,8 @@ demo_app:
     host: "0.0.0.0"
     port: 8084
     debug: false
+  # CORS 允许来源（与 gateway.cors_origins 保持一致）
+  cors_origins: "${PRO_CORS_ORIGINS:http://localhost:5173,http://localhost:5174}"
   nacos_registration:
     ip: "${PRO_NACOS_REGISTRATION_IP:127.0.0.1}"
     service_name: "demo-service"

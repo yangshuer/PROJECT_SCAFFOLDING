@@ -147,6 +147,10 @@ gateway:
     port: 8080
     debug: true
     workers: 2
+  # CORS 允许来源（admin 5173 / webapp 5174；生产换显式域名，勿用 "*"）
+  cors_origins:
+    - "http://localhost:5173"
+    - "http://localhost:5174"
   nacos_registration:
     ip: "127.0.0.1"
     service_name: "gateway-service"
@@ -198,6 +202,10 @@ demo_app:
     host: "0.0.0.0"
     port: 8084
     debug: true
+  # CORS 允许来源（与 gateway.cors_origins 保持一致）
+  cors_origins:
+    - "http://localhost:5173"
+    - "http://localhost:5174"
   nacos_registration:
     ip: "127.0.0.1"
     service_name: "demo-service"

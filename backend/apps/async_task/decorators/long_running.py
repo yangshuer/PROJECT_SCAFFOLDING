@@ -10,6 +10,7 @@
 
 import asyncio
 import functools
+import json
 import logging
 import time
 from datetime import datetime
@@ -168,7 +169,9 @@ class TaskContext:
         """
         data = {
             "progress": progress,
-            "checkpoint": checkpoint or {},
+            # JSON 序列化：get_progress 按JSON 解析。历史上用 str()/eval() 往返，
+            # eval 会执行任意字面量——任何能写这把 Redis key 的主体都能注入代码
+            "checkpoint": json.dumps(checkpoint or {}, default=str, ensure_ascii=False),
             "last_seen": time.time(),
             "updated_at": now_beijing().isoformat(),
         }
@@ -188,9 +191,15 @@ class TaskContext:
             return val
 
         decoded = {decode(k): decode(v) for k, v in data.items()}
+        raw_checkpoint = decoded.get("checkpoint", "{}")
+        try:
+            checkpoint = json.loads(raw_checkpoint) if isinstance(raw_checkpoint, str) else (raw_checkpoint or {})
+        except ValueError:
+            logger.warning(f"Task {self.task_id} checkpoint 无法按 JSON 解析，已忽略: {str(raw_checkpoint)[:100]}")
+            checkpoint = {}
         return {
             "progress": float(decoded.get("progress", 0)),
-            "checkpoint": eval(decoded.get("checkpoint", "{}")),
+            "checkpoint": checkpoint,
             "last_seen": float(decoded.get("last_seen", 0)),
             "updated_at": decoded.get("updated_at"),
         }

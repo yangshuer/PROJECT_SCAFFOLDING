@@ -16,12 +16,13 @@ TTL_MEDIUM = 120
 TTL_LONG = 600
 
 
-def _make_cache_key(prefix: str, key_parts: dict) -> str:
+def make_cache_key(key_prefix: str, key_parts: dict) -> str:
+    """缓存键派生（唯一入口）。写键与失效模式都从这里出发，杜绝两处手工拼装拼错。"""
     sorted_items = sorted(key_parts.items())
     args_str = ":".join(f"{k}={v}" for k, v in sorted_items if v is not None)
     if len(args_str) > 200:
         args_str = hashlib.md5(args_str.encode()).hexdigest()
-    return f"api:{prefix}:{args_str}"
+    return f"api:{key_prefix}:{args_str}"
 
 
 def cached_api(
@@ -60,7 +61,7 @@ def cached_api(
                     key_parts = dict(request.args) if request else {}
                     key_parts.update({k: str(v) for k, v in kwargs.items()})
 
-                cache_key = _make_cache_key(key_prefix, key_parts)
+                cache_key = make_cache_key(key_prefix, key_parts)
 
                 r = get_redis_or_none()
                 if r is not None:
@@ -99,8 +100,9 @@ def cached_api(
 async def invalidate_keys(*patterns: str) -> int:
     """失效匹配 glob 模式的缓存键。精确 key 直接 DEL，通配用 SCAN + 批量 DEL。
 
-    业务侧自定义失效逻辑请直接调用本函数并传入业务前缀模式，不再为每个业务
-    模块单独封装 ``invalidate_*`` 函数。
+    注意：patterns 不含 ``api:`` 前缀（本函数内部统一添加）。
+    业务侧优先使用 :func:`invalidate_for`（与写键同源派生模式），
+    仅在模式无法用 key_parts 表达时才手工拼 pattern 传本函数。
     """
     r = get_redis_or_none()
     if r is None:
@@ -125,3 +127,28 @@ async def invalidate_keys(*patterns: str) -> int:
         except Exception:
             pass
     return total
+
+
+def _invalidation_pattern(key_prefix: str, key_parts: dict) -> str:
+    """由同一 join 逻辑派生失效模式（不含 ``api:`` 前缀，由 invalidate_keys 统一添加）。
+
+    独立成纯函数是为了让「写键与失效模式永不相撞」可被单测直接断言。
+    """
+    sorted_items = sorted(key_parts.items())
+    args_str = ":".join(f"{k}={v}" for k, v in sorted_items if v is not None)
+    return f"{key_prefix}:{args_str}*"
+
+
+async def invalidate_for(key_prefix: str, **key_parts) -> int:
+    """按缓存键字段失效（写后失效的推荐入口）。
+
+    模式由 :func:`make_cache_key` 的同一 join 逻辑派生并追加 ``*``，
+    写键与失效天然同源——历史 bug 正是调用方手工拼 ``user_id=<id>:*``
+    多了一个冒号导致永不匹配。
+
+    边界：
+    - 字段按字母序 join，部分字段失效仅匹配「给定字段恰好构成键前缀」的键
+      （如单传 ``user_id`` 即命中该用户的全部键；若键还有排序更靠前的字段则不命中）；
+    - 键字符串超过 200 字符会触发 md5 收敛，失效模式无法匹配（常规键不会触发）。
+    """
+    return await invalidate_keys(_invalidation_pattern(key_prefix, key_parts))

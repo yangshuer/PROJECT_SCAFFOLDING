@@ -70,12 +70,26 @@ FORWARD_HEADERS = {
 }
 
 
+def _cors_origins_from_config() -> list[str]:
+    """从 gateway.cors_origins 读取 CORS 允许来源。
+
+    兼容 yaml 列表与 env 展开后的逗号串；未配置时保守回退本地 dev 前端，
+    绝不放开为 "*"——回退过宽等于没配。
+    """
+    raw = getattr(Config, "gateway", {}).get("cors_origins", "")
+    if isinstance(raw, str):
+        origins = [o.strip() for o in raw.split(",") if o.strip()]
+    else:
+        origins = [str(o).strip() for o in raw if str(o).strip()]
+    return origins or ["http://localhost:5173", "http://localhost:5174"]
+
+
 def create_app() -> Sanic:
     """创建并配置 Gateway Sanic 应用"""
     app = Sanic("ScaffoldGatewayServer")
 
-    # CORS
-    app.config.CORS_ORIGINS = "*"
+    # CORS（来源收敛进配置，生产显式设置 PRO_CORS_ORIGINS）
+    app.config.CORS_ORIGINS = _cors_origins_from_config()
     app.config.CORS_METHODS = ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
     app.config.CORS_ALLOW_HEADERS = ["Content-Type", "X-API-Key", "Authorization"]
     app.config.CORS_MAX_AGE = 86400

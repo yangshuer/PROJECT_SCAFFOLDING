@@ -8,6 +8,8 @@ from backend.core.cache.redis_pool import (
 from backend.core.cache.cache import (
     cached_api,
     invalidate_keys,
+    invalidate_for,
+    make_cache_key,
     TTL_SHORT,
     TTL_MEDIUM,
     TTL_LONG,
@@ -20,6 +22,8 @@ __all__ = [
     "get_redis_or_none",
     "cached_api",
     "invalidate_keys",
+    "invalidate_for",
+    "make_cache_key",
     "TTL_SHORT",
     "TTL_MEDIUM",
     "TTL_LONG",

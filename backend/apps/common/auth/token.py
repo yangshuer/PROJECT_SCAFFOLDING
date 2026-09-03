@@ -32,6 +32,31 @@ from backend.config import Config as AppConfig
 
 logger = logging.getLogger(__name__)
 
+# 绝不允许用于签名的值：env 未设置时 ${DEV_JWT_SECRET} 展开为空串，
+# 占位符则是历史回退值——两者都意味着调用方根本没配密钥
+_FORBIDDEN_SECRETS = {"", "change-me-in-production"}
+
+
+def _get_jwt_config() -> tuple[str, str]:
+    """读取 security.jwt 的 secret/algorithm，配置缺失时立即失败。
+
+    宁可启动期报错，绝不静默用空/占位密钥签名——那等于任何人都能伪造 token。
+    """
+    jwt_config = getattr(AppConfig, "security", {}).get("jwt", {})
+    if hasattr(jwt_config, "secret"):
+        secret = jwt_config.secret
+        algorithm = jwt_config.algorithm if hasattr(jwt_config, "algorithm") else "HS256"
+    else:
+        secret = jwt_config.get("secret", "")
+        algorithm = jwt_config.get("algorithm", "HS256")
+
+    if secret in _FORBIDDEN_SECRETS:
+        raise RuntimeError(
+            "security.jwt.secret 未配置或为占位值，拒绝签发/校验 token；"
+            "请在 backend/.env 或 config/.env.dev 设置 DEV_JWT_SECRET（生产为 PRO_JWT_SECRET）"
+        )
+    return secret, algorithm
+
 
 # ================== Access Token (JWT) ==================
 
@@ -55,13 +80,7 @@ def create_access_token(
     """
     import jwt
 
-    jwt_config = getattr(AppConfig, "security", {}).get("jwt", {})
-    if hasattr(jwt_config, "secret"):
-        secret = jwt_config.secret
-        algorithm = jwt_config.algorithm if hasattr(jwt_config, "algorithm") else "HS256"
-    else:
-        secret = jwt_config.get("secret", "change-me-in-production")
-        algorithm = jwt_config.get("algorithm", "HS256")
+    secret, algorithm = _get_jwt_config()
 
     if expire_seconds is None:
         apps_cfg = getattr(AppConfig, "apps", {})
@@ -91,13 +110,7 @@ def decode_access_token(token: str) -> Optional[dict]:
     """
     import jwt
 
-    jwt_config = getattr(AppConfig, "security", {}).get("jwt", {})
-    if hasattr(jwt_config, "secret"):
-        secret = jwt_config.secret
-        algorithm = jwt_config.algorithm if hasattr(jwt_config, "algorithm") else "HS256"
-    else:
-        secret = jwt_config.get("secret", "change-me-in-production")
-        algorithm = jwt_config.get("algorithm", "HS256")
+    secret, algorithm = _get_jwt_config()
 
     try:
         payload = jwt.decode(token, secret, algorithms=[algorithm], leeway=30)

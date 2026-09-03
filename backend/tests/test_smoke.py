@@ -10,7 +10,7 @@ from backend.apps.common.auth.token import (
 )
 from backend.apps.common.utils.time import now_beijing, to_beijing, naive_as_beijing, BEIJING_TZ
 from backend.apps.demo_app.schemas.todo import TodoCreate
-from backend.core.cache.cache import _make_cache_key, TTL_MEDIUM
+from backend.core.cache.cache import make_cache_key, _invalidation_pattern, TTL_MEDIUM
 
 
 # ================== 密码哈希 ==================
@@ -34,6 +34,23 @@ def test_jwt_roundtrip():
 
 def test_jwt_invalid_returns_none():
     assert decode_access_token("not-a-jwt") is None
+
+
+def test_jwt_secret_missing_fails_fast(monkeypatch):
+    """secret 为空时必须抛错——绝不静默用弱密钥签名（回归：历史回退 change-me-in-production）"""
+    from backend.config import Config
+
+    monkeypatch.setattr(Config.security.jwt, "secret", "")
+    with pytest.raises(RuntimeError, match="secret"):
+        create_access_token(user_id="u-123", roles=["user"])
+
+
+def test_jwt_secret_placeholder_fails_fast(monkeypatch):
+    from backend.config import Config
+
+    monkeypatch.setattr(Config.security.jwt, "secret", "change-me-in-production")
+    with pytest.raises(RuntimeError, match="secret"):
+        decode_access_token("any-token")
 
 
 # ================== 时区工具 ==================
@@ -63,10 +80,28 @@ def test_to_beijing_naive_treated_as_utc():
 # ================== 缓存 key ==================
 
 def test_cache_key_sorted_and_prefixed():
-    key = _make_cache_key("todos:list", {"user_id": "abc", "z": None})
+    key = make_cache_key("todos:list", {"user_id": "abc", "z": None})
     assert key.startswith("api:todos:list:")
     # None 值被过滤
     assert "z=None" not in key
+
+
+def test_invalidate_pattern_matches_cache_key():
+    """回归：写后失效模式必须能匹配写键（历史 bug：手工拼 pattern 多了尾冒号，永不匹配）"""
+    import fnmatch
+
+    key = make_cache_key("todos:list", {"user_id": "abc"})
+    pattern = "api:" + _invalidation_pattern("todos:list", {"user_id": "abc"})
+    assert fnmatch.fnmatchcase(key, pattern)
+
+
+def test_invalidate_pattern_partial_fields():
+    """单字段失效应命中「恰好以该字段开头」的键，不误伤其他用户"""
+    import fnmatch
+
+    other_key = make_cache_key("todos:list", {"user_id": "someone-else"})
+    pattern = "api:" + _invalidation_pattern("todos:list", {"user_id": "abc"})
+    assert not fnmatch.fnmatchcase(other_key, pattern)
 
 
 # ================== Pydantic schema ==================
