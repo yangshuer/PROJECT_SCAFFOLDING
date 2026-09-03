@@ -11,8 +11,8 @@ dist/
 
 # ---- TS 编译产物（vue-tsc -b composite emit，勿入库）----
 *.tsbuildinfo
-frontend/webapp/vite.config.js
-frontend/webapp/vite.config.d.ts
+frontend/*/vite.config.js
+frontend/*/vite.config.d.ts
 
 # ---- 运行产物 ----
 *.log
@@ -20,8 +20,10 @@ frontend/webapp/vite.config.d.ts
 .logs/
 
 # ---- 环境变量（生产侧配置不入库；开发模板 .env.template / 开发默认值 .env.dev 入库）----
+# 根锚定：只忽略根部文件。frontend/*/.env.production 是占位网关地址（无密钥），
+# 必须入库——否则 fresh clone 的生产构建拿到空 VITE_GATEWAY_URL，产物静默损坏
 .env.prod
-.env.production
+/.env.production
 # 根部 .env：dev compose 端口覆盖（本机环境差异，模板见 .env.example）
 /.env
 docker/.env

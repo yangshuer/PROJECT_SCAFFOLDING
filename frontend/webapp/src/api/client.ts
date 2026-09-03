@@ -1,3 +1,5 @@
+// 跨端镜像文件：本文件与 admin/src/api/client.ts 保持一致（仅经各自 stores 引用不同
+// localStorage 前缀），改动必须同步另一端，防止两端口径漂移。
 import axios from 'axios'
 import { useAuthStore } from '../stores/auth'
 import router from '../router'
@@ -17,7 +19,7 @@ client.interceptors.request.use(async (config) => {
   return config
 })
 
-// 响应拦截器：401 用 refreshPromise 单例去重；统一错误提示。
+// 响应拦截器：401 用 refreshPromise 单例去重；统一错误 toast。
 client.interceptors.response.use(
   (res) => res,
   async (err) => {

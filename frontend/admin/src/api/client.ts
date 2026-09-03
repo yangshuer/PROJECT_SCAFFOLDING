@@ -1,3 +1,5 @@
+// 跨端镜像文件：本文件与 webapp/src/api/client.ts 保持一致（仅经各自 stores 引用不同
+// localStorage 前缀），改动必须同步另一端，防止两端口径漂移。
 import axios from 'axios'
 import { useAuthStore } from '../stores/auth'
 import router from '../router'
@@ -31,8 +33,7 @@ client.interceptors.response.use(
         err.config.headers.Authorization = `Bearer ${auth.accessToken}`
         return client(err.config)
       }
-      router.push('/login')
-      return Promise.reject(err)
+      // 刷新失败落入下方统一 401 处理（toast + 跳登录），与 webapp 端行为一致
     }
 
     const { message } = await import('ant-design-vue')
